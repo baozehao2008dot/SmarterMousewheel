@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <commctrl.h>
+#include <commdlg.h>
 #include <cstdio>
 #include <cwchar>
 #include <limits>
@@ -48,9 +49,8 @@ constexpr int ID_EDT_CRISPTAU = 234;
 constexpr int ID_EDT_SILKYTAU = 235;
 constexpr int ID_EDT_EXCLUDED = 236;
 
-constexpr int ID_PRESET_BALANCED = 251;
-constexpr int ID_PRESET_CRISP = 252;
-constexpr int ID_PRESET_SILKY = 253;
+constexpr int ID_BTN_EXPORT_CFG = 251;
+constexpr int ID_BTN_IMPORT_CFG = 252;
 
 constexpr int ID_BTN_RESET_MODEL = 301;
 constexpr int ID_BTN_RESET_CFG = 302;
@@ -307,22 +307,22 @@ void TrayUI::createControls() {
     setFont(chkAutoStart_);
     y += s(28);
 
-    // One-click feel presets
-    HWND lblPreset = CreateWindowExW(0, L"STATIC", L"快捷手感预设:", WS_CHILD | WS_VISIBLE,
+    // Config profile row: Default + Import / Export custom config
+    HWND lblPreset = CreateWindowExW(0, L"STATIC", L"配置管理:", WS_CHILD | WS_VISIBLE,
         x, y + s(4), s(96), s(20), hwnd_, nullptr, hInstance_, nullptr);
     setFont(lblPreset, true);
 
     const int pBtnW = s(126);
     const int pBtnH = s(24);
-    HWND bP1 = CreateWindowExW(0, L"BUTTON", L"均衡默认", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_BALANCED), hInstance_, nullptr);
-    setFont(bP1);
-    HWND bP2 = CreateWindowExW(0, L"BUTTON", L"跟手办公", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100) + pBtnW + s(8), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_CRISP), hInstance_, nullptr);
-    setFont(bP2);
-    HWND bP3 = CreateWindowExW(0, L"BUTTON", L"触控板柔滑", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_SILKY), hInstance_, nullptr);
-    setFont(bP3);
+    HWND bDefault = CreateWindowExW(0, L"BUTTON", L"恢复默认", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_RESET_CFG), hInstance_, nullptr);
+    setFont(bDefault);
+    HWND bImport = CreateWindowExW(0, L"BUTTON", L"导入配置...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + pBtnW + s(8), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_IMPORT_CFG), hInstance_, nullptr);
+    setFont(bImport);
+    HWND bExport = CreateWindowExW(0, L"BUTTON", L"导出配置...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_EXPORT_CFG), hInstance_, nullptr);
+    setFont(bExport);
     y += s(32);
 
     // High-precision sliders with - / + fine-nudge buttons AND direct editable numeric boxes
@@ -405,8 +405,8 @@ void TrayUI::createControls() {
 
     y += s(108);
 
-    // Action buttons
-    const int btnW = s(118);
+    // Action buttons (clean 3-button bottom row)
+    const int btnW = s(160);
     const int btnH = s(28);
     const int gap = s(8);
 
@@ -415,18 +415,13 @@ void TrayUI::createControls() {
         reinterpret_cast<HMENU>(ID_BTN_RESET_MODEL), hInstance_, nullptr);
     setFont(bResetModel);
 
-    HWND bResetCfg = CreateWindowExW(0, L"BUTTON", L"恢复默认参数",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + (btnW + gap), y, btnW, btnH, hwnd_,
-        reinterpret_cast<HMENU>(ID_BTN_RESET_CFG), hInstance_, nullptr);
-    setFont(bResetCfg);
-
     HWND bHide = CreateWindowExW(0, L"BUTTON", L"隐藏到托盘",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + 2 * (btnW + gap), y, btnW, btnH, hwnd_,
+        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + (btnW + gap), y, btnW, btnH, hwnd_,
         reinterpret_cast<HMENU>(ID_BTN_HIDE), hInstance_, nullptr);
     setFont(bHide);
 
     HWND bExit = CreateWindowExW(0, L"BUTTON", L"退出程序",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + 3 * (btnW + gap), y, btnW, btnH, hwnd_,
+        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + 2 * (btnW + gap), y, btnW, btnH, hwnd_,
         reinterpret_cast<HMENU>(ID_BTN_EXIT), hInstance_, nullptr);
     setFont(bExit);
 }
@@ -544,31 +539,46 @@ void TrayUI::applyExcludedProcessesFromUi() {
     saveConfig(cfg, configPath_);
 }
 
-void TrayUI::applyPreset(int presetId) {
-    ScrollConfig cfg = engine_.getConfig();
-    if (presetId == ID_PRESET_BALANCED) {
-        cfg.targetFps = 120;
-        cfg.kneeSpeed = 12.0;
-        cfg.kneeSteepness = 1.0;
-        cfg.crispTauMs = 15.0;
-        cfg.silkyTauMs = 100.0;
-    } else if (presetId == ID_PRESET_CRISP) {
-        cfg.targetFps = 120;
-        cfg.kneeSpeed = 18.0;
-        cfg.kneeSteepness = 1.3;
-        cfg.crispTauMs = 10.0;
-        cfg.silkyTauMs = 65.0;
-    } else if (presetId == ID_PRESET_SILKY) {
-        cfg.targetFps = 144;
-        cfg.kneeSpeed = 8.0;
-        cfg.kneeSteepness = 0.8;
-        cfg.crispTauMs = 25.0;
-        cfg.silkyTauMs = 150.0;
+void TrayUI::exportConfigDialog() {
+    wchar_t fileBuf[MAX_PATH * 2] = L"smoothwheel_custom.ini";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd_;
+    ofn.lpstrFilter = L"INI 配置文件 (*.ini)\0*.ini\0所有文件 (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = static_cast<DWORD>(std::size(fileBuf));
+    ofn.lpstrDefExt = L"ini";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
+
+    if (GetSaveFileNameW(&ofn)) {
+        const bool ok = saveConfig(engine_.getConfig(), std::filesystem::path(fileBuf));
+        MessageBoxW(hwnd_,
+                    ok ? L"当前自定义配置已成功导出。" : L"导出配置失败，请检查目标路径权限。",
+                    L"SmoothWheel", MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONERROR));
     }
-    cfg.clamp();
-    engine_.setConfig(cfg);
-    saveConfig(cfg, configPath_);
-    syncControlsFromConfig();
+}
+
+void TrayUI::importConfigDialog() {
+    wchar_t fileBuf[MAX_PATH * 2]{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd_;
+    ofn.lpstrFilter = L"INI 配置文件 (*.ini)\0*.ini\0所有文件 (*.*)\0*.*\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = static_cast<DWORD>(std::size(fileBuf));
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    if (GetOpenFileNameW(&ofn)) {
+        ScrollConfig imported;
+        if (loadConfig(imported, std::filesystem::path(fileBuf))) {
+            engine_.setConfig(imported);
+            saveConfig(imported, configPath_);
+            syncControlsFromConfig();
+            MessageBoxW(hwnd_, L"自定义配置已导入并立即生效。", L"SmoothWheel", MB_OK | MB_ICONINFORMATION);
+        } else {
+            MessageBoxW(hwnd_, L"无法读取所选配置文件。", L"SmoothWheel", MB_OK | MB_ICONERROR);
+        }
+    }
 }
 
 void TrayUI::syncControlsFromConfig() {
@@ -779,10 +789,11 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_CHK_AUTOSTART:
             setAutoStartEnabled(SendMessageW(chkAutoStart_, BM_GETCHECK, 0, 0) == BST_CHECKED);
             break;
-        case ID_PRESET_BALANCED:
-        case ID_PRESET_CRISP:
-        case ID_PRESET_SILKY:
-            applyPreset(id);
+        case ID_BTN_IMPORT_CFG:
+            importConfigDialog();
+            break;
+        case ID_BTN_EXPORT_CFG:
+            exportConfigDialog();
             break;
         case ID_DEC_TARGETFPS: nudgeSlider(sldTargetFps_, -1); break;
         case ID_INC_TARGETFPS: nudgeSlider(sldTargetFps_, +1); break;

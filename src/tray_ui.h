@@ -32,7 +32,8 @@ private:
     void applyControlsToEngine(bool fromSliderDrag = false);
     void applyEditBoxToEngine(int editId);
     void applyExcludedProcessesFromUi();
-    void applyPreset(int presetId);
+    void exportConfigDialog();
+    void importConfigDialog();
     void nudgeSlider(HWND sld, int delta);
     static LRESULT CALLBACK editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                              UINT_PTR uIdSubclass, DWORD_PTR dwRefData);

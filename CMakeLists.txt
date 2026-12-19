@@ -33,6 +33,7 @@ target_link_libraries(SmoothWheel PRIVATE
     user32
     shell32
     comctl32
+    comdlg32
     winmm
     gdi32
     uxtheme
