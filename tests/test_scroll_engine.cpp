@@ -255,6 +255,21 @@ void testBypassAndConfigPersistence() {
           "7b. Config INI save/load preserves inf logRefSpeed, curveExponent & excludedProcesses");
 }
 
+// 8. Base speed multiplier & direction inversion (natural scrolling)
+void testSpeedMultiplierAndReverse() {
+    ScrollConfig cfg;
+    cfg.speedMultiplier = 2.0;
+    cfg.reverseDirection = true;
+    ScrollEngine engine(cfg);
+
+    engine.onWheelEvent(-120, 1.00, false);
+    auto emitted = drainQueue(engine, 1.00, 1.50);
+    int sum = 0;
+    for (const auto& [ts, d] : emitted) sum += d;
+
+    check(sum == +240, "8. Speed multiplier (2.0x) and reverse direction invert & scale displacement accurately");
+}
+
 } // namespace
 
 int main() {
@@ -265,6 +280,7 @@ int main() {
     testDirectionReversalAndOscillation();
     testRefundAndExclusionSet();
     testBypassAndConfigPersistence();
+    testSpeedMultiplierAndReverse();
 
     std::cout << "\nSummary: " << g_passed << " passed, " << g_failed << " failed.\n";
     return (g_failed == 0) ? 0 : 1;

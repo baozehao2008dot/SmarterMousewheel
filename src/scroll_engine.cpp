@@ -87,18 +87,22 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         return InputAction::PassThrough;
     }
 
-    const int dir = (delta > 0) ? 1 : -1;
     const int notches = std::max(1, std::abs(delta) / kWheelDelta);
 
+    // Apply base speed multiplier & optional direction inversion (natural scrolling)
+    int effectiveDelta = static_cast<int>(std::llround(static_cast<double>(delta) * config_.speedMultiplier));
+    if (effectiveDelta == 0) {
+        effectiveDelta = (delta > 0) ? 1 : -1;
+    }
+    if (config_.reverseDirection) {
+        effectiveDelta = -effectiveDelta;
+    }
+
+    const int dir = (effectiveDelta > 0) ? 1 : -1;
     const bool wasIdle = (pendingDelta_ == 0);
     const bool isReversal = hasLastTick_ && (dir != lastDirection_);
 
     if (isReversal) {
-        // Zero-latency reversal:
-        // - If braking from heavy inertia (|pendingDelta_| > 1 notch), drop excess stale coasting
-        //   inertia immediately and emit the full new-direction tick at ultra-fast 8ms catch-up.
-        // - If rapidly toggling small steps (|pendingDelta_| <= 1 notch), keep exact algebraic sum
-        //   so down+up cancels to exact 0 with zero dropped clicks.
         generation_.fetch_add(1, std::memory_order_release);
         fracAccum_ = 0.0;
         hasNextFire_ = false;
@@ -109,21 +113,19 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
 
-        if (std::abs(pendingDelta_) > kWheelDelta) {
-            pendingDelta_ = delta;
+        if (std::abs(pendingDelta_) > std::abs(effectiveDelta)) {
+            pendingDelta_ = effectiveDelta;
         } else {
-            pendingDelta_ += delta;
+            pendingDelta_ += effectiveDelta;
         }
     } else if (!hasLastTick_ || (nowSec - lastTickTimeSec_) >= kIdleStopSec) {
-        // Fresh gesture (or >= 0.5s idle): reset speed estimate
         hasLastTick_ = true;
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
         emaSpeedHz_ = 0.0;
         catchupMode_ = false;
-        pendingDelta_ += delta;
+        pendingDelta_ += effectiveDelta;
     } else {
-        // Same-direction continuation (displacement strictly conserved)
         const double dtSec = std::clamp(nowSec - lastTickTimeSec_, 0.006, kIdleStopSec);
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
@@ -132,13 +134,12 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         if (emaSpeedHz_ <= 0.0) {
             emaSpeedHz_ = vInst;
         } else {
-            // Asymmetric EMA: respond rapidly to acceleration, smooth out minor deceleration jitter
             const double alpha = (vInst > emaSpeedHz_) ? 0.55 : 0.30;
             emaSpeedHz_ = alpha * vInst + (1.0 - alpha) * emaSpeedHz_;
         }
 
         catchupMode_ = false;
-        pendingDelta_ += delta;
+        pendingDelta_ += effectiveDelta;
     }
 
     if (wasIdle || isReversal || !hasNextFire_) {

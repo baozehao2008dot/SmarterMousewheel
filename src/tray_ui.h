@@ -64,8 +64,11 @@ private:
     HWND chkEnabled_ = nullptr;
     HWND chkAutoBypass_ = nullptr;
     HWND chkBypassCtrl_ = nullptr;
+    HWND chkReverse_ = nullptr;
     HWND chkAutoStart_ = nullptr;
 
+    HWND sldSpeedMult_ = nullptr;
+    HWND edtSpeedMult_ = nullptr;
     HWND sldTargetFps_ = nullptr;
     HWND edtTargetFps_ = nullptr;
     HWND sldLogRefSpeed_ = nullptr;

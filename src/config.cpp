@@ -11,6 +11,7 @@
 namespace smoothwheel {
 
 void ScrollConfig::clamp() {
+    speedMultiplier = std::clamp(speedMultiplier, 0.20, 5.00);
     targetFps = std::clamp(targetFps, 30, 360);
     if (std::isnan(logRefSpeed) || logRefSpeed < 0.0) {
         logRefSpeed = 0.0;
@@ -50,6 +51,8 @@ bool saveConfig(const ScrollConfig& cfg, const std::filesystem::path& filePath) 
     out << "enabled=" << (cfg.enabled ? 1 : 0) << "\n";
     out << "autoBypassPrecision=" << (cfg.autoBypassPrecision ? 1 : 0) << "\n";
     out << "bypassWithCtrl=" << (cfg.bypassWithCtrl ? 1 : 0) << "\n";
+    out << "reverseDirection=" << (cfg.reverseDirection ? 1 : 0) << "\n";
+    out << "speedMultiplier=" << cfg.speedMultiplier << "\n";
     out << "targetFps=" << cfg.targetFps << "\n";
     if (std::isinf(cfg.logRefSpeed)) {
         out << "logRefSpeed=inf\n";
@@ -91,6 +94,8 @@ bool loadConfig(ScrollConfig& cfg, const std::filesystem::path& filePath) {
             if (key == "enabled") cfg.enabled = (std::stoi(val) != 0);
             else if (key == "autoBypassPrecision") cfg.autoBypassPrecision = (std::stoi(val) != 0);
             else if (key == "bypassWithCtrl") cfg.bypassWithCtrl = (std::stoi(val) != 0);
+            else if (key == "reverseDirection") cfg.reverseDirection = (std::stoi(val) != 0);
+            else if (key == "speedMultiplier") cfg.speedMultiplier = std::stod(val);
             else if (key == "targetFps") cfg.targetFps = std::stoi(val);
             else if (key == "logRefSpeed" || key == "kneeSpeed") {
                 if (val == "inf" || val == "INF" || val == "+inf") {

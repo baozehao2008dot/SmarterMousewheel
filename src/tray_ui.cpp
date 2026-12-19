@@ -22,14 +22,18 @@ constexpr UINT_PTR kTimerTelemetryId = 1;
 constexpr int ID_CHK_ENABLED = 101;
 constexpr int ID_CHK_AUTOBYPASS = 102;
 constexpr int ID_CHK_BYPASSCTRL = 103;
-constexpr int ID_CHK_AUTOSTART = 104;
+constexpr int ID_CHK_REVERSE = 104;
+constexpr int ID_CHK_AUTOSTART = 105;
 
+constexpr int ID_SLD_SPEEDMULT = 200;
 constexpr int ID_SLD_TARGETFPS = 201;
 constexpr int ID_SLD_LOGREF = 202;
 constexpr int ID_SLD_CURVEEXP = 203;
 constexpr int ID_SLD_MINTAU = 204;
 constexpr int ID_SLD_MAXTAU = 205;
 
+constexpr int ID_DEC_SPEEDMULT = 209;
+constexpr int ID_INC_SPEEDMULT = 210;
 constexpr int ID_DEC_TARGETFPS = 211;
 constexpr int ID_INC_TARGETFPS = 212;
 constexpr int ID_DEC_LOGREF = 213;
@@ -41,6 +45,7 @@ constexpr int ID_INC_MINTAU = 218;
 constexpr int ID_DEC_MAXTAU = 219;
 constexpr int ID_INC_MAXTAU = 220;
 
+constexpr int ID_EDT_SPEEDMULT = 230;
 constexpr int ID_EDT_TARGETFPS = 231;
 constexpr int ID_EDT_LOGREF = 232;
 constexpr int ID_EDT_CURVEEXP = 233;
@@ -221,7 +226,7 @@ bool TrayUI::create(bool showInitially) {
 
     dpi_ = getWindowDpiSafe(hwnd_);
     const int winW = scaleDpi(545);
-    const int winH = scaleDpi(525);
+    const int winH = scaleDpi(580);
     RECT workArea{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const int posX = workArea.right - winW - scaleDpi(24);
@@ -282,6 +287,12 @@ void TrayUI::createControls() {
         WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
         reinterpret_cast<HMENU>(ID_CHK_BYPASSCTRL), hInstance_, nullptr);
     setFont(chkBypassCtrl_);
+    y += s(24);
+
+    chkReverse_ = CreateWindowExW(0, L"BUTTON", L"反转滚轮方向 (自然滚动，不影响触控板)",
+        WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
+        reinterpret_cast<HMENU>(ID_CHK_REVERSE), hInstance_, nullptr);
+    setFont(chkReverse_);
     y += s(24);
 
     chkAutoStart_ = CreateWindowExW(0, L"BUTTON", L"开机自动启动 (静默运行在系统托盘)",
@@ -347,6 +358,7 @@ void TrayUI::createControls() {
         y += s(32);
     };
 
+    addSliderRow(L"基础滚动速度:", L"倍", ID_SLD_SPEEDMULT, ID_DEC_SPEEDMULT, ID_INC_SPEEDMULT, ID_EDT_SPEEDMULT, 4, 100, 5, sldSpeedMult_, edtSpeedMult_);
     addSliderRow(L"目标插帧帧率:", L"Hz", ID_SLD_TARGETFPS, ID_DEC_TARGETFPS, ID_INC_TARGETFPS, ID_EDT_TARGETFPS, 30, 360, 10, sldTargetFps_, edtTargetFps_);
     addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_LOGREF, ID_DEC_LOGREF, ID_INC_LOGREF, ID_EDT_LOGREF, 0, 100, 5, sldLogRefSpeed_, edtLogRefSpeed_);
     addSliderRow(L"曲线斜率指数:", L"", ID_SLD_CURVEEXP, ID_DEC_CURVEEXP, ID_INC_CURVEEXP, ID_EDT_CURVEEXP, 2, 100, 5, sldCurveExp_, edtCurveExp_);
@@ -419,6 +431,9 @@ LRESULT CALLBACK TrayUI::editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LP
 void TrayUI::updateValueLabels(const ScrollConfig& cfg) {
     updatingControls_ = true;
     wchar_t buf[64];
+    std::swprintf(buf, 64, L"%.2f", cfg.speedMultiplier);
+    SetWindowTextW(edtSpeedMult_, buf);
+
     std::swprintf(buf, 64, L"%d", cfg.targetFps);
     SetWindowTextW(edtTargetFps_, buf);
 
@@ -450,6 +465,7 @@ void TrayUI::applyEditBoxToEngine(int editId) {
 
     HWND edt = nullptr;
     switch (editId) {
+    case ID_EDT_SPEEDMULT: edt = edtSpeedMult_; break;
     case ID_EDT_TARGETFPS: edt = edtTargetFps_; break;
     case ID_EDT_LOGREF:    edt = edtLogRefSpeed_; break;
     case ID_EDT_CURVEEXP:  edt = edtCurveExp_; break;
@@ -477,6 +493,7 @@ void TrayUI::applyEditBoxToEngine(int editId) {
         } else {
             const double v = std::stod(s);
             switch (editId) {
+            case ID_EDT_SPEEDMULT: cfg.speedMultiplier = v; break;
             case ID_EDT_TARGETFPS: cfg.targetFps = static_cast<int>(std::llround(v)); break;
             case ID_EDT_LOGREF:    cfg.logRefSpeed = v; break;
             case ID_EDT_CURVEEXP:  cfg.curveExponent = v; break;
@@ -557,8 +574,10 @@ void TrayUI::syncControlsFromConfig() {
     SendMessageW(chkEnabled_, BM_SETCHECK, cfg.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkAutoBypass_, BM_SETCHECK, cfg.autoBypassPrecision ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkBypassCtrl_, BM_SETCHECK, cfg.bypassWithCtrl ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkReverse_, BM_SETCHECK, cfg.reverseDirection ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkAutoStart_, BM_SETCHECK, isAutoStartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
 
+    SendMessageW(sldSpeedMult_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.speedMultiplier * 20.0)));
     SendMessageW(sldTargetFps_, TBM_SETPOS, TRUE, static_cast<LPARAM>(cfg.targetFps));
     SendMessageW(sldLogRefSpeed_, TBM_SETPOS, TRUE, static_cast<LPARAM>(logRefSpeedToSliderPos(cfg.logRefSpeed)));
     SendMessageW(sldCurveExp_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.curveExponent * 20.0)));
@@ -590,7 +609,9 @@ void TrayUI::applyControlsToEngine(bool fromSliderDrag) {
     cfg.enabled = (SendMessageW(chkEnabled_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.autoBypassPrecision = (SendMessageW(chkAutoBypass_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.bypassWithCtrl = (SendMessageW(chkBypassCtrl_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    cfg.reverseDirection = (SendMessageW(chkReverse_, BM_GETCHECK, 0, 0) == BST_CHECKED);
 
+    cfg.speedMultiplier = static_cast<double>(SendMessageW(sldSpeedMult_, TBM_GETPOS, 0, 0)) * 0.05;
     cfg.targetFps = static_cast<int>(SendMessageW(sldTargetFps_, TBM_GETPOS, 0, 0));
     cfg.logRefSpeed = sliderPosToLogRefSpeed(static_cast<int>(SendMessageW(sldLogRefSpeed_, TBM_GETPOS, 0, 0)));
     cfg.curveExponent = static_cast<double>(SendMessageW(sldCurveExp_, TBM_GETPOS, 0, 0)) * 0.05;
@@ -729,7 +750,7 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
         const int code = HIWORD(wParam);
-        if (code == EN_KILLFOCUS && id >= ID_EDT_TARGETFPS && id <= ID_EDT_MAXTAU) {
+        if (code == EN_KILLFOCUS && id >= ID_EDT_SPEEDMULT && id <= ID_EDT_MAXTAU) {
             applyEditBoxToEngine(id);
             return 0;
         }
@@ -741,6 +762,7 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_CHK_ENABLED:
         case ID_CHK_AUTOBYPASS:
         case ID_CHK_BYPASSCTRL:
+        case ID_CHK_REVERSE:
             applyControlsToEngine(false);
             break;
         case ID_CHK_AUTOSTART:
@@ -752,6 +774,8 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_BTN_EXPORT_CFG:
             exportConfigDialog();
             break;
+        case ID_DEC_SPEEDMULT: nudgeSlider(sldSpeedMult_, -1); break;
+        case ID_INC_SPEEDMULT: nudgeSlider(sldSpeedMult_, +1); break;
         case ID_DEC_TARGETFPS: nudgeSlider(sldTargetFps_, -1); break;
         case ID_INC_TARGETFPS: nudgeSlider(sldTargetFps_, +1); break;
         case ID_DEC_LOGREF:    nudgeSlider(sldLogRefSpeed_, -1); break;
