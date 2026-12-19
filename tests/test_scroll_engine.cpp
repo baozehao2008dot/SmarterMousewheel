@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 using namespace smoothwheel;
@@ -75,7 +76,16 @@ void testSteepKneeSigmoidCurve() {
               << ", 10Hz=" << s10 << ", 15Hz=" << s15 << ", 25Hz=" << s25 << "\n";
 
     check(s1 > 0.08 && s1 < s3 && s3 < s5 && s5 < s10 && s10 < s15 && s15 < s25 && s25 < 0.95,
-          "2. Pure logarithmic curve rises smoothly from 1Hz to 25Hz+ with no deadzone or early 100%");
+          "2a. Pure logarithmic curve rises smoothly from 1Hz to 25Hz+ with no deadzone or early 100%");
+
+    // Verify 0 and +inf boundary modes
+    ScrollConfig cfgZero = cfg;
+    cfgZero.kneeSpeed = 0.0;
+    ScrollConfig cfgInf = cfg;
+    cfgInf.kneeSpeed = std::numeric_limits<double>::infinity();
+    check(ScrollEngine::computeSilkiness(1.0, cfgZero) == 1.0 &&
+          ScrollEngine::computeSilkiness(50.0, cfgInf) == 0.0,
+          "2b. kneeSpeed=0 gives 100% silkiness and kneeSpeed=+inf gives 0% silkiness");
 }
 
 // 3. Exact total displacement conservation over 80-tick jittered free-spin sequence

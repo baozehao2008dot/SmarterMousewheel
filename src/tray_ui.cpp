@@ -7,6 +7,7 @@
 #include <commctrl.h>
 #include <cstdio>
 #include <cwchar>
+#include <limits>
 #include <string>
 
 namespace smoothwheel {
@@ -21,6 +22,7 @@ constexpr int ID_CHK_ENABLED = 101;
 constexpr int ID_CHK_AUTOBYPASS = 102;
 constexpr int ID_CHK_BYPASSCTRL = 103;
 constexpr int ID_CHK_LEARNING = 104;
+constexpr int ID_CHK_AUTOSTART = 105;
 
 constexpr int ID_SLD_TARGETFPS = 201;
 constexpr int ID_SLD_KNEESPEED = 202;
@@ -39,6 +41,17 @@ constexpr int ID_INC_CRISPTAU = 218;
 constexpr int ID_DEC_SILKYTAU = 219;
 constexpr int ID_INC_SILKYTAU = 220;
 
+constexpr int ID_EDT_TARGETFPS = 231;
+constexpr int ID_EDT_KNEESPEED = 232;
+constexpr int ID_EDT_STEEPNESS = 233;
+constexpr int ID_EDT_CRISPTAU = 234;
+constexpr int ID_EDT_SILKYTAU = 235;
+constexpr int ID_EDT_EXCLUDED = 236;
+
+constexpr int ID_PRESET_BALANCED = 251;
+constexpr int ID_PRESET_CRISP = 252;
+constexpr int ID_PRESET_SILKY = 253;
+
 constexpr int ID_BTN_RESET_MODEL = 301;
 constexpr int ID_BTN_RESET_CFG = 302;
 constexpr int ID_BTN_HIDE = 303;
@@ -50,6 +63,25 @@ constexpr int ID_MENU_RESET_MODEL = 403;
 constexpr int ID_MENU_EXIT = 404;
 
 constexpr wchar_t kWindowClassName[] = L"SmoothWheelSettingsWnd";
+constexpr wchar_t kRunRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunRegValue[] = L"SmoothWheel";
+
+// Non-linear 0..100 slider <-> 0..+inf kneeSpeed mapping
+// Wide sweet-spot around 4..28 notches/s in the middle (pos 30..65)
+double sliderPosToKneeSpeed(int pos) {
+    if (pos <= 0) return 0.0;
+    if (pos >= 100) return std::numeric_limits<double>::infinity();
+    const double t = static_cast<double>(pos) / 100.0;
+    return 12.0 * std::pow(t / (1.0 - t), 1.35);
+}
+
+int kneeSpeedToSliderPos(double speed) {
+    if (std::isnan(speed) || speed <= 0.0) return 0;
+    if (std::isinf(speed)) return 100;
+    const double ratio = std::pow(12.0 / speed, 1.0 / 1.35);
+    const double t = 1.0 / (1.0 + ratio);
+    return std::clamp(static_cast<int>(std::llround(t * 100.0)), 1, 99);
+}
 
 int getWindowDpiSafe(HWND hwnd) {
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
@@ -195,8 +227,8 @@ bool TrayUI::create(bool showInitially) {
     if (!hwnd_) return false;
 
     dpi_ = getWindowDpiSafe(hwnd_);
-    const int winW = scaleDpi(520);
-    const int winH = scaleDpi(490);
+    const int winW = scaleDpi(545);
+    const int winH = scaleDpi(585);
     RECT workArea{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const int posX = workArea.right - winW - scaleDpi(24);
@@ -242,7 +274,7 @@ void TrayUI::createControls() {
 
     int y = s(12);
     const int x = s(16);
-    const int fullW = s(472);
+    const int fullW = s(496);
 
     // Checkboxes
     chkEnabled_ = CreateWindowExW(0, L"BUTTON", L"启用全局滚轮插帧接管",
@@ -267,23 +299,48 @@ void TrayUI::createControls() {
         WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
         reinterpret_cast<HMENU>(ID_CHK_LEARNING), hInstance_, nullptr);
     setFont(chkEnableLearning_);
-    y += s(30);
+    y += s(24);
 
-    // High-precision sliders with - / + fine-nudge buttons
-    auto addSliderRow = [&](const wchar_t* title, int sldId, int decId, int incId,
-                            int minVal, int maxVal, int pageSize, HWND& sldOut, HWND& valOut) {
+    chkAutoStart_ = CreateWindowExW(0, L"BUTTON", L"开机自动启动 (静默运行在系统托盘)",
+        WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
+        reinterpret_cast<HMENU>(ID_CHK_AUTOSTART), hInstance_, nullptr);
+    setFont(chkAutoStart_);
+    y += s(28);
+
+    // One-click feel presets
+    HWND lblPreset = CreateWindowExW(0, L"STATIC", L"快捷手感预设:", WS_CHILD | WS_VISIBLE,
+        x, y + s(4), s(96), s(20), hwnd_, nullptr, hInstance_, nullptr);
+    setFont(lblPreset, true);
+
+    const int pBtnW = s(126);
+    const int pBtnH = s(24);
+    HWND bP1 = CreateWindowExW(0, L"BUTTON", L"均衡默认", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_BALANCED), hInstance_, nullptr);
+    setFont(bP1);
+    HWND bP2 = CreateWindowExW(0, L"BUTTON", L"跟手办公", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + pBtnW + s(8), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_CRISP), hInstance_, nullptr);
+    setFont(bP2);
+    HWND bP3 = CreateWindowExW(0, L"BUTTON", L"触控板柔滑", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_PRESET_SILKY), hInstance_, nullptr);
+    setFont(bP3);
+    y += s(32);
+
+    // High-precision sliders with - / + fine-nudge buttons AND direct editable numeric boxes
+    auto addSliderRow = [&](const wchar_t* title, const wchar_t* unit,
+                            int sldId, int decId, int incId, int edtId,
+                            int minVal, int maxVal, int pageSize, HWND& sldOut, HWND& edtOut) {
         HWND lbl = CreateWindowExW(0, L"STATIC", title, WS_CHILD | WS_VISIBLE,
-            x, y + s(4), s(142), s(20), hwnd_, nullptr, hInstance_, nullptr);
+            x, y + s(4), s(140), s(20), hwnd_, nullptr, hInstance_, nullptr);
         setFont(lbl);
 
         HWND btnDec = CreateWindowExW(0, L"BUTTON", L"-", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            x + s(144), y + s(1), s(22), s(22), hwnd_,
+            x + s(142), y + s(1), s(22), s(22), hwnd_,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(decId)), hInstance_, nullptr);
         setFont(btnDec, true);
 
         sldOut = CreateWindowExW(0, TRACKBAR_CLASSW, L"",
             WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
-            x + s(168), y, s(206), s(26), hwnd_,
+            x + s(166), y, s(196), s(26), hwnd_,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(sldId)), hInstance_, nullptr);
         SendMessageW(sldOut, TBM_SETRANGEMIN, FALSE, minVal);
         SendMessageW(sldOut, TBM_SETRANGEMAX, TRUE, maxVal);
@@ -291,24 +348,43 @@ void TrayUI::createControls() {
         SendMessageW(sldOut, TBM_SETPAGESIZE, 0, pageSize);
 
         HWND btnInc = CreateWindowExW(0, L"BUTTON", L"+", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            x + s(376), y + s(1), s(22), s(22), hwnd_,
+            x + s(364), y + s(1), s(22), s(22), hwnd_,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(incId)), hInstance_, nullptr);
         setFont(btnInc, true);
 
-        valOut = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT,
-            x + s(400), y + s(4), s(72), s(20), hwnd_, nullptr, hInstance_, nullptr);
-        setFont(valOut, true);
+        edtOut = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL,
+            x + s(390), y + s(1), s(66), s(22), hwnd_,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(edtId)), hInstance_, nullptr);
+        setFont(edtOut, true);
+        SetWindowSubclass(edtOut, editSubclassProc, static_cast<UINT_PTR>(edtId), reinterpret_cast<DWORD_PTR>(this));
+
+        HWND lblUnit = CreateWindowExW(0, L"STATIC", unit, WS_CHILD | WS_VISIBLE,
+            x + s(460), y + s(4), s(36), s(20), hwnd_, nullptr, hInstance_, nullptr);
+        setFont(lblUnit);
         y += s(32);
     };
 
-    // Wide-range, exact 1-unit resolution sliders
-    addSliderRow(L"目标插帧帧率 (Hz):", ID_SLD_TARGETFPS, ID_DEC_TARGETFPS, ID_INC_TARGETFPS, 30, 360, 10, sldTargetFps_, lblTargetFpsVal_);
-    addSliderRow(L"对数参考速度 (格/s):", ID_SLD_KNEESPEED, ID_DEC_KNEESPEED, ID_INC_KNEESPEED, 2, 120, 4, sldKneeSpeed_, lblKneeSpeedVal_);
-    addSliderRow(L"曲线斜率指数:", ID_SLD_STEEPNESS, ID_DEC_STEEPNESS, ID_INC_STEEPNESS, 2, 100, 5, sldSteepness_, lblSteepnessVal_);
-    addSliderRow(L"最小阻尼 τ_min (ms):", ID_SLD_CRISPTAU, ID_DEC_CRISPTAU, ID_INC_CRISPTAU, 1, 150, 5, sldCrispTau_, lblCrispTauVal_);
-    addSliderRow(L"最大阻尼 τ_max (ms):", ID_SLD_SILKYTAU, ID_DEC_SILKYTAU, ID_INC_SILKYTAU, 10, 500, 10, sldSilkyTau_, lblSilkyTauVal_);
+    // Wide-range, exact 1-unit resolution sliders + direct input boxes
+    addSliderRow(L"目标插帧帧率:", L"Hz", ID_SLD_TARGETFPS, ID_DEC_TARGETFPS, ID_INC_TARGETFPS, ID_EDT_TARGETFPS, 30, 360, 10, sldTargetFps_, edtTargetFps_);
+    addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_KNEESPEED, ID_DEC_KNEESPEED, ID_INC_KNEESPEED, ID_EDT_KNEESPEED, 0, 100, 5, sldKneeSpeed_, edtKneeSpeed_);
+    addSliderRow(L"曲线斜率指数:", L"", ID_SLD_STEEPNESS, ID_DEC_STEEPNESS, ID_INC_STEEPNESS, ID_EDT_STEEPNESS, 2, 100, 5, sldSteepness_, edtSteepness_);
+    addSliderRow(L"最小阻尼 τ_min:", L"ms", ID_SLD_CRISPTAU, ID_DEC_CRISPTAU, ID_INC_CRISPTAU, ID_EDT_CRISPTAU, 1, 150, 5, sldCrispTau_, edtCrispTau_);
+    addSliderRow(L"最大阻尼 τ_max:", L"ms", ID_SLD_SILKYTAU, ID_DEC_SILKYTAU, ID_INC_SILKYTAU, ID_EDT_SILKYTAU, 10, 500, 10, sldSilkyTau_, edtSilkyTau_);
 
-    y += s(6);
+    // Excluded processes row (for games / CAD / remote desktop)
+    HWND lblExcl = CreateWindowExW(0, L"STATIC", L"排除进程 (逗号分隔):", WS_CHILD | WS_VISIBLE,
+        x, y + s(4), s(140), s(20), hwnd_, nullptr, hInstance_, nullptr);
+    setFont(lblExcl);
+    edtExcluded_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+        x + s(142), y + s(1), fullW - s(142), s(22), hwnd_,
+        reinterpret_cast<HMENU>(ID_EDT_EXCLUDED), hInstance_, nullptr);
+    setFont(edtExcluded_);
+    SetWindowSubclass(edtExcluded_, editSubclassProc, static_cast<UINT_PTR>(ID_EDT_EXCLUDED), reinterpret_cast<DWORD_PTR>(this));
+    y += s(32);
+
+    y += s(4);
 
     // Live Telemetry Group
     HWND grp = CreateWindowExW(0, L"BUTTON", L"实时遥测与在线模型状态",
@@ -330,7 +406,7 @@ void TrayUI::createControls() {
     y += s(108);
 
     // Action buttons
-    const int btnW = s(112);
+    const int btnW = s(118);
     const int btnH = s(28);
     const int gap = s(8);
 
@@ -355,22 +431,144 @@ void TrayUI::createControls() {
     setFont(bExit);
 }
 
-void TrayUI::updateValueLabels(const ScrollConfig& cfg) {
-    wchar_t buf[64];
-    std::swprintf(buf, 64, L"%d Hz", cfg.targetFps);
-    SetWindowTextW(lblTargetFpsVal_, buf);
+LRESULT CALLBACK TrayUI::editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                          UINT_PTR uIdSubclass, DWORD_PTR dwRefData) {
+    if (msg == WM_KEYDOWN && wParam == VK_RETURN) {
+        auto* self = reinterpret_cast<TrayUI*>(dwRefData);
+        if (self) {
+            if (static_cast<int>(uIdSubclass) == ID_EDT_EXCLUDED) {
+                self->applyExcludedProcessesFromUi();
+            } else {
+                self->applyEditBoxToEngine(static_cast<int>(uIdSubclass));
+            }
+            SetFocus(self->hwnd_); // Commit cleanly without system beep
+        }
+        return 0;
+    }
+    if (msg == WM_CHAR && wParam == VK_RETURN) {
+        return 0; // Suppress default beep on Enter in single-line EDIT
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
 
-    std::swprintf(buf, 64, L"%.1f 格/s", cfg.kneeSpeed);
-    SetWindowTextW(lblKneeSpeedVal_, buf);
+void TrayUI::updateValueLabels(const ScrollConfig& cfg) {
+    updatingControls_ = true;
+    wchar_t buf[64];
+    std::swprintf(buf, 64, L"%d", cfg.targetFps);
+    SetWindowTextW(edtTargetFps_, buf);
+
+    if (std::isinf(cfg.kneeSpeed)) {
+        SetWindowTextW(edtKneeSpeed_, L"∞");
+    } else if (cfg.kneeSpeed <= 0.0) {
+        SetWindowTextW(edtKneeSpeed_, L"0");
+    } else if (cfg.kneeSpeed >= 100.0) {
+        std::swprintf(buf, 64, L"%.0f", cfg.kneeSpeed);
+        SetWindowTextW(edtKneeSpeed_, buf);
+    } else {
+        std::swprintf(buf, 64, L"%.1f", cfg.kneeSpeed);
+        SetWindowTextW(edtKneeSpeed_, buf);
+    }
 
     std::swprintf(buf, 64, L"%.2f", cfg.kneeSteepness);
-    SetWindowTextW(lblSteepnessVal_, buf);
+    SetWindowTextW(edtSteepness_, buf);
 
-    std::swprintf(buf, 64, L"%.0f ms", cfg.crispTauMs);
-    SetWindowTextW(lblCrispTauVal_, buf);
+    std::swprintf(buf, 64, L"%.0f", cfg.crispTauMs);
+    SetWindowTextW(edtCrispTau_, buf);
 
-    std::swprintf(buf, 64, L"%.0f ms", cfg.silkyTauMs);
-    SetWindowTextW(lblSilkyTauVal_, buf);
+    std::swprintf(buf, 64, L"%.0f", cfg.silkyTauMs);
+    SetWindowTextW(edtSilkyTau_, buf);
+    updatingControls_ = false;
+}
+
+void TrayUI::applyEditBoxToEngine(int editId) {
+    if (updatingControls_) return;
+
+    HWND edt = nullptr;
+    switch (editId) {
+    case ID_EDT_TARGETFPS: edt = edtTargetFps_; break;
+    case ID_EDT_KNEESPEED: edt = edtKneeSpeed_; break;
+    case ID_EDT_STEEPNESS: edt = edtSteepness_; break;
+    case ID_EDT_CRISPTAU:  edt = edtCrispTau_; break;
+    case ID_EDT_SILKYTAU:  edt = edtSilkyTau_; break;
+    default: return;
+    }
+
+    wchar_t buf[64]{};
+    GetWindowTextW(edt, buf, 63);
+    std::wstring s(buf);
+    // Trim whitespace
+    const auto b = s.find_first_not_of(L" \t\r\n");
+    if (b == std::wstring::npos) {
+        syncControlsFromConfig();
+        return;
+    }
+    const auto e = s.find_last_not_of(L" \t\r\n");
+    s = s.substr(b, e - b + 1);
+
+    ScrollConfig cfg = engine_.getConfig();
+    try {
+        if (editId == ID_EDT_KNEESPEED &&
+            (s == L"∞" || s == L"inf" || s == L"INF" || s == L"+inf" || s == L"Inf")) {
+            cfg.kneeSpeed = std::numeric_limits<double>::infinity();
+        } else {
+            const double v = std::stod(s);
+            switch (editId) {
+            case ID_EDT_TARGETFPS: cfg.targetFps = static_cast<int>(std::llround(v)); break;
+            case ID_EDT_KNEESPEED: cfg.kneeSpeed = v; break;
+            case ID_EDT_STEEPNESS: cfg.kneeSteepness = v; break;
+            case ID_EDT_CRISPTAU:  cfg.crispTauMs = v; break;
+            case ID_EDT_SILKYTAU:  cfg.silkyTauMs = v; break;
+            default: break;
+            }
+        }
+        cfg.clamp();
+        engine_.setConfig(cfg);
+        saveConfig(cfg, configPath_);
+    } catch (...) {
+        // Invalid text -> revert to current config cleanly
+    }
+    syncControlsFromConfig();
+}
+
+void TrayUI::applyExcludedProcessesFromUi() {
+    if (updatingControls_) return;
+    wchar_t buf[512]{};
+    GetWindowTextW(edtExcluded_, buf, 511);
+    std::string ascii;
+    for (size_t i = 0; buf[i] != L'\0'; ++i) {
+        if (buf[i] < 128) ascii.push_back(static_cast<char>(buf[i]));
+    }
+    ScrollConfig cfg = engine_.getConfig();
+    cfg.excludedProcesses = ascii;
+    engine_.setConfig(cfg);
+    saveConfig(cfg, configPath_);
+}
+
+void TrayUI::applyPreset(int presetId) {
+    ScrollConfig cfg = engine_.getConfig();
+    if (presetId == ID_PRESET_BALANCED) {
+        cfg.targetFps = 120;
+        cfg.kneeSpeed = 12.0;
+        cfg.kneeSteepness = 1.0;
+        cfg.crispTauMs = 15.0;
+        cfg.silkyTauMs = 100.0;
+    } else if (presetId == ID_PRESET_CRISP) {
+        cfg.targetFps = 120;
+        cfg.kneeSpeed = 18.0;
+        cfg.kneeSteepness = 1.3;
+        cfg.crispTauMs = 10.0;
+        cfg.silkyTauMs = 65.0;
+    } else if (presetId == ID_PRESET_SILKY) {
+        cfg.targetFps = 144;
+        cfg.kneeSpeed = 8.0;
+        cfg.kneeSteepness = 0.8;
+        cfg.crispTauMs = 25.0;
+        cfg.silkyTauMs = 150.0;
+    }
+    cfg.clamp();
+    engine_.setConfig(cfg);
+    saveConfig(cfg, configPath_);
+    syncControlsFromConfig();
 }
 
 void TrayUI::syncControlsFromConfig() {
@@ -381,14 +579,18 @@ void TrayUI::syncControlsFromConfig() {
     SendMessageW(chkAutoBypass_, BM_SETCHECK, cfg.autoBypassPrecision ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkBypassCtrl_, BM_SETCHECK, cfg.bypassWithCtrl ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkEnableLearning_, BM_SETCHECK, cfg.enableLearning ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkAutoStart_, BM_SETCHECK, isAutoStartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
 
     SendMessageW(sldTargetFps_, TBM_SETPOS, TRUE, static_cast<LPARAM>(cfg.targetFps));
-    SendMessageW(sldKneeSpeed_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.kneeSpeed * 2.0)));
+    SendMessageW(sldKneeSpeed_, TBM_SETPOS, TRUE, static_cast<LPARAM>(kneeSpeedToSliderPos(cfg.kneeSpeed)));
     SendMessageW(sldSteepness_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.kneeSteepness * 20.0)));
     SendMessageW(sldCrispTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.crispTauMs)));
     SendMessageW(sldSilkyTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.silkyTauMs)));
 
     updateValueLabels(cfg);
+
+    std::wstring exclW(cfg.excludedProcesses.begin(), cfg.excludedProcesses.end());
+    SetWindowTextW(edtExcluded_, exclW.c_str());
 
     updatingControls_ = false;
     updateTrayIcon();
@@ -413,7 +615,7 @@ void TrayUI::applyControlsToEngine(bool fromSliderDrag) {
     cfg.enableLearning = (SendMessageW(chkEnableLearning_, BM_GETCHECK, 0, 0) == BST_CHECKED);
 
     cfg.targetFps = static_cast<int>(SendMessageW(sldTargetFps_, TBM_GETPOS, 0, 0));
-    cfg.kneeSpeed = static_cast<double>(SendMessageW(sldKneeSpeed_, TBM_GETPOS, 0, 0)) * 0.5;
+    cfg.kneeSpeed = sliderPosToKneeSpeed(static_cast<int>(SendMessageW(sldKneeSpeed_, TBM_GETPOS, 0, 0)));
     cfg.kneeSteepness = static_cast<double>(SendMessageW(sldSteepness_, TBM_GETPOS, 0, 0)) * 0.05;
     cfg.crispTauMs = static_cast<double>(SendMessageW(sldCrispTau_, TBM_GETPOS, 0, 0));
     cfg.silkyTauMs = static_cast<double>(SendMessageW(sldSilkyTau_, TBM_GETPOS, 0, 0));
@@ -480,6 +682,38 @@ void TrayUI::hideSettings() {
     ShowWindow(hwnd_, SW_HIDE);
 }
 
+bool TrayUI::isAutoStartEnabled() const {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD type = 0;
+    DWORD size = 0;
+    const bool exists = (RegQueryValueExW(key, kRunRegValue, nullptr, &type, nullptr, &size) == ERROR_SUCCESS);
+    RegCloseKey(key);
+    return exists;
+}
+
+void TrayUI::setAutoStartEnabled(bool enable) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        return;
+    }
+    if (enable) {
+        wchar_t exePath[MAX_PATH * 4]{};
+        GetModuleFileNameW(nullptr, exePath, static_cast<DWORD>(std::size(exePath)));
+        std::wstring cmd = L"\"";
+        cmd += exePath;
+        cmd += L"\" --minimized";
+        RegSetValueExW(key, kRunRegValue, 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(cmd.c_str()),
+                       static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+    } else {
+        RegDeleteValueW(key, kRunRegValue);
+    }
+    RegCloseKey(key);
+}
+
 void TrayUI::showTrayContextMenu() {
     HMENU menu = CreatePopupMenu();
     const bool enabled = engine_.getConfig().enabled;
@@ -526,12 +760,29 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
+        const int code = HIWORD(wParam);
+        if (code == EN_KILLFOCUS && id >= ID_EDT_TARGETFPS && id <= ID_EDT_SILKYTAU) {
+            applyEditBoxToEngine(id);
+            return 0;
+        }
+        if (code == EN_KILLFOCUS && id == ID_EDT_EXCLUDED) {
+            applyExcludedProcessesFromUi();
+            return 0;
+        }
         switch (id) {
         case ID_CHK_ENABLED:
         case ID_CHK_AUTOBYPASS:
         case ID_CHK_BYPASSCTRL:
         case ID_CHK_LEARNING:
             applyControlsToEngine(false);
+            break;
+        case ID_CHK_AUTOSTART:
+            setAutoStartEnabled(SendMessageW(chkAutoStart_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            break;
+        case ID_PRESET_BALANCED:
+        case ID_PRESET_CRISP:
+        case ID_PRESET_SILKY:
+            applyPreset(id);
             break;
         case ID_DEC_TARGETFPS: nudgeSlider(sldTargetFps_, -1); break;
         case ID_INC_TARGETFPS: nudgeSlider(sldTargetFps_, +1); break;

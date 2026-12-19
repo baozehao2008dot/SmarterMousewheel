@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <windows.h>
 
 namespace smoothwheel {
@@ -31,10 +32,14 @@ public:
 
 private:
     static LRESULT CALLBACK lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam);
+    bool isForegroundExcluded();
 
     ScrollEngine& engine_;
     WheelScheduler& scheduler_;
     HHOOK hook_ = nullptr;
+
+    HWND cachedHwnd_ = nullptr;
+    std::string cachedProcNameLower_;
 
     static MouseHook* s_instance_;
 };

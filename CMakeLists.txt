@@ -36,6 +36,7 @@ target_link_libraries(SmoothWheel PRIVATE
     winmm
     gdi32
     uxtheme
+    advapi32
 )
 
 target_compile_definitions(SmoothWheel PRIVATE

@@ -35,11 +35,15 @@ ScrollConfig ScrollEngine::getConfig() const {
 }
 
 double ScrollEngine::computeSilkiness(double speedNotchesPerSec, const ScrollConfig& cfg) {
-    // Pure Weber-Fechner logarithmic curve with tunable curvature exponent (cfg.kneeSteepness):
-    // < 1.0: steeper early onset; = 1.0: standard pure log; > 1.0: gentler early, steeper late.
+    // Pure Weber-Fechner logarithmic curve with 0..+inf reference speed & tunable exponent:
+    // - kneeSpeed == 0   -> always 1.0 (full max damping) once moving
+    // - kneeSpeed == inf -> always 0.0 (full min damping)
     if (speedNotchesPerSec <= 0.0) return 0.0;
+    if (std::isinf(cfg.kneeSpeed)) return 0.0;
+    if (cfg.kneeSpeed <= 0.0) return 1.0;
+
     const double v0 = 3.0;
-    const double vMax = std::max(10.0, cfg.kneeSpeed * 3.0);
+    const double vMax = std::max(0.1, cfg.kneeSpeed * 3.0);
     const double baseLog = std::clamp(std::log1p(speedNotchesPerSec / v0) / std::log1p(vMax / v0), 0.0, 1.0);
     return std::pow(baseLog, cfg.kneeSteepness);
 }

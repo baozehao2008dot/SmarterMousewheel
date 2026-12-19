@@ -4,6 +4,7 @@
 #include "tray_ui.h"
 #include "wheel_scheduler.h"
 
+#include <cwchar>
 #include <filesystem>
 #include <windows.h>
 
@@ -66,8 +67,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         return 1;
     }
 
+    const wchar_t* cmdLine = GetCommandLineW();
+    const bool startMinimized = (cmdLine && wcsstr(cmdLine, L"--minimized") != nullptr);
+
     smoothwheel::TrayUI ui(hInstance, engine, configPath, modelPath);
-    if (!ui.create(true)) {
+    if (!ui.create(!startMinimized)) {
         hook.uninstall();
         scheduler.stop();
         CloseHandle(singleMutex);

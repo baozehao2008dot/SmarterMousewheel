@@ -30,10 +30,17 @@ private:
     void syncControlsFromConfig();
     void updateValueLabels(const ScrollConfig& cfg);
     void applyControlsToEngine(bool fromSliderDrag = false);
+    void applyEditBoxToEngine(int editId);
+    void applyExcludedProcessesFromUi();
+    void applyPreset(int presetId);
     void nudgeSlider(HWND sld, int delta);
+    static LRESULT CALLBACK editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                             UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
     void refreshTelemetry();
     void updateTrayIcon();
     void showTrayContextMenu();
+    bool isAutoStartEnabled() const;
+    void setAutoStartEnabled(bool enable);
     HICON createStatusIcon(bool active) const;
     int scaleDpi(int px) const;
 
@@ -58,17 +65,20 @@ private:
     HWND chkAutoBypass_ = nullptr;
     HWND chkBypassCtrl_ = nullptr;
     HWND chkEnableLearning_ = nullptr;
+    HWND chkAutoStart_ = nullptr;
 
     HWND sldTargetFps_ = nullptr;
-    HWND lblTargetFpsVal_ = nullptr;
+    HWND edtTargetFps_ = nullptr;
     HWND sldKneeSpeed_ = nullptr;
-    HWND lblKneeSpeedVal_ = nullptr;
+    HWND edtKneeSpeed_ = nullptr;
     HWND sldSteepness_ = nullptr;
-    HWND lblSteepnessVal_ = nullptr;
+    HWND edtSteepness_ = nullptr;
     HWND sldCrispTau_ = nullptr;
-    HWND lblCrispTauVal_ = nullptr;
+    HWND edtCrispTau_ = nullptr;
     HWND sldSilkyTau_ = nullptr;
-    HWND lblSilkyTauVal_ = nullptr;
+    HWND edtSilkyTau_ = nullptr;
+
+    HWND edtExcluded_ = nullptr;
 
     HWND lblTelemetry1_ = nullptr;
     HWND lblTelemetry2_ = nullptr;

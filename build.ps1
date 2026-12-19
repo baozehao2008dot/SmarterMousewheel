@@ -14,7 +14,7 @@ try {
         "-DUNICODE", "-D_UNICODE", "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
         "-mwindows", "-static", "-static-libgcc", "-static-libstdc++"
     )
-    $appLibs = @("-luser32", "-lshell32", "-lcomctl32", "-lwinmm", "-lgdi32", "-luxtheme")
+    $appLibs = @("-luser32", "-lshell32", "-lcomctl32", "-lwinmm", "-lgdi32", "-luxtheme", "-ladvapi32")
 
     & g++ @appFlags @appSrc -o "build/SmoothWheel.exe" @appLibs
     if ($LASTEXITCODE -ne 0) { throw "Failed to build SmoothWheel.exe" }
