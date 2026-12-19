@@ -8,7 +8,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Core pure-C++ library (zero Win32 dependencies, fully unit-testable)
 add_library(smoothwheel_core STATIC
     src/config.cpp
-    src/timing_predictor.cpp
     src/scroll_engine.cpp
 )
 

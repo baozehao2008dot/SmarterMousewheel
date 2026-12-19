@@ -10,7 +10,6 @@ struct ScrollConfig {
     bool enabled = true;
     bool autoBypassPrecision = true; // Auto-bypass touchpads / Hi-Res wheels (|delta| % 120 != 0)
     bool bypassWithCtrl = true;      // Auto-bypass Ctrl+Wheel zoom
-    bool enableLearning = true;      // Enable Online NLMS + Tiny GRU predictor (false = pure EMA)
 
     int targetFps = 120;             // Constant steady interpolation FPS (30..360 Hz)
     double logRefSpeed = 12.0;       // Log reference speed (0..+inf notches/s); 0 = always 100%, inf = always 0%

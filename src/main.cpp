@@ -35,7 +35,6 @@ void enablePerMonitorDpiAwareness() {
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     enablePerMonitorDpiAwareness();
 
-    // Prevent duplicate instances
     HANDLE singleMutex = CreateMutexW(nullptr, TRUE, L"Local\\SmoothWheel_SingleInstance_Mutex");
     if (!singleMutex || GetLastError() == ERROR_ALREADY_EXISTS) {
         if (singleMutex) CloseHandle(singleMutex);
@@ -45,13 +44,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
 
     const std::filesystem::path exeDir = getExeDirectory();
     const std::filesystem::path configPath = exeDir / L"smoothwheel.ini";
-    const std::filesystem::path modelPath = exeDir / L"model_weights.bin";
 
     smoothwheel::ScrollConfig cfg;
     smoothwheel::loadConfig(cfg, configPath);
 
     smoothwheel::ScrollEngine engine(cfg);
-    engine.loadModel(modelPath);
 
     smoothwheel::WheelScheduler scheduler(engine);
     if (!scheduler.start()) {
@@ -71,7 +68,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     const wchar_t* cmdLine = GetCommandLineW();
     const bool startMinimized = (cmdLine && wcsstr(cmdLine, L"--minimized") != nullptr);
 
-    smoothwheel::TrayUI ui(hInstance, engine, configPath, modelPath);
+    smoothwheel::TrayUI ui(hInstance, engine, configPath);
     if (!ui.create(!startMinimized)) {
         hook.uninstall();
         scheduler.stop();
@@ -85,11 +82,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         DispatchMessageW(&msg);
     }
 
-    // Graceful shutdown: unhook first, stop injector, save config & learned weights
     hook.uninstall();
     scheduler.stop();
     smoothwheel::saveConfig(engine.getConfig(), configPath);
-    engine.saveModel(modelPath);
 
     CloseHandle(singleMutex);
     return 0;

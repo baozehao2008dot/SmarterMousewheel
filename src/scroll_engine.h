@@ -1,12 +1,10 @@
 #pragma once
 
 #include "config.h"
-#include "timing_predictor.h"
 
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <filesystem>
 #include <mutex>
 #include <string>
 #include <unordered_set>
@@ -22,25 +20,24 @@ struct PollResult {
     int emitDelta = 0;        // Delta to inject right now (0 if none due yet)
     bool hasPending = false;  // True if remaining displacement > 0
     double nextFireTimeSec = 0.0;
-    uint64_t generation = 0;  // Direction/reset epoch to guard against stale opposite-direction SendInput
+    uint64_t generation = 0;  // Direction/disable epoch to guard against stale opposite-direction SendInput
 };
 
 struct EngineTelemetry {
     bool enabled = true;
-    bool idleStopped = true;     // True if wheel has been idle >= 0.5s (prediction stopped)
+    bool idleStopped = true;     // True if wheel has been idle >= 0.5s
     double hardwareSpeedNotchesPerSec = 0.0;
     double silkiness = 0.0;      // Pure log curve s(v) in [0, 1]
     double activeTauMs = 15.0;   // Current smoothing time constant tau(v) in ms
     double measuredFps = 0.0;    // Real-time sliding-window measured injection FPS
     int lastEmitStep = 0;        // Most recent |emitDelta|
     int pendingDelta = 0;        // Remaining integer displacement in integrator
-    PredictorMetrics predictor{};
 };
 
 class ScrollEngine {
 public:
     static constexpr int kWheelDelta = 120;
-    static constexpr double kIdleStopSec = 0.500; // Stop predicting after 0.5s of no wheel movement
+    static constexpr double kIdleStopSec = 0.500; // Reset speed estimate after 0.5s of no wheel movement
 
     explicit ScrollEngine(const ScrollConfig& cfg = ScrollConfig{});
 
@@ -61,12 +58,7 @@ public:
     // If an emit could not be delivered while still on the same generation, refund it cleanly
     void refundEmitIfCurrent(int emitDelta, uint64_t expectedGen);
 
-    // Model & state management
-    void resetModel();
-    bool saveModel(const std::filesystem::path& filePath) const;
-    bool loadModel(const std::filesystem::path& filePath);
-
-    // Current epoch (incremented only on direction reversal, disable, or resetModel)
+    // Current epoch (incremented only on direction reversal or disable)
     uint64_t currentGeneration() const { return generation_.load(std::memory_order_acquire); }
 
     // Live telemetry snapshot for UI (pass current steady clock time so >=0.5s idle is reflected)
@@ -84,12 +76,12 @@ private:
 
     ScrollConfig config_;
     std::unordered_set<std::string> excludedProcessSet_;
-    TimingPredictor predictor_;
 
+    // Lightweight asymmetric EMA speed estimator
     bool hasLastTick_ = false;
     double lastTickTimeSec_ = 0.0;
     int lastDirection_ = 0;
-    double predictedRateHz_ = 0.0;
+    double emaSpeedHz_ = 0.0;
 
     // Continuous velocity-aligned integrator state
     int pendingDelta_ = 0;

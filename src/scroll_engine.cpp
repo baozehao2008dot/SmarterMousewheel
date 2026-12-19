@@ -25,9 +25,8 @@ void ScrollEngine::setConfig(const ScrollConfig& cfg) {
         fracAccum_ = 0.0;
         hasNextFire_ = false;
         hasLastTick_ = false;
-        predictedRateHz_ = 0.0;
+        emaSpeedHz_ = 0.0;
         generation_.fetch_add(1, std::memory_order_release);
-        predictor_.resetSequence();
     }
 }
 
@@ -59,7 +58,7 @@ double ScrollEngine::computeSilkiness(double speedNotchesPerSec, const ScrollCon
 }
 
 double ScrollEngine::computeEffectiveSpeedLocked(double nowSec) const {
-    if (!hasLastTick_ || predictedRateHz_ <= 0.0) {
+    if (!hasLastTick_ || emaSpeedHz_ <= 0.0) {
         return 0.0;
     }
     const double elapsed = std::max(0.0, nowSec - lastTickTimeSec_);
@@ -67,9 +66,9 @@ double ScrollEngine::computeEffectiveSpeedLocked(double nowSec) const {
         return 0.0;
     }
     if (elapsed > 1e-4) {
-        return std::min(predictedRateHz_, 1.0 / elapsed);
+        return std::min(emaSpeedHz_, 1.0 / elapsed);
     }
-    return predictedRateHz_;
+    return emaSpeedHz_;
 }
 
 InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPressed) {
@@ -101,10 +100,9 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         // - If rapidly toggling small steps (|pendingDelta_| <= 1 notch), keep exact algebraic sum
         //   so down+up cancels to exact 0 with zero dropped clicks.
         generation_.fetch_add(1, std::memory_order_release);
-        predictor_.resetSequence();
         fracAccum_ = 0.0;
         hasNextFire_ = false;
-        predictedRateHz_ = 0.0;
+        emaSpeedHz_ = 0.0;
         catchupMode_ = true;
 
         hasLastTick_ = true;
@@ -117,21 +115,28 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
             pendingDelta_ += delta;
         }
     } else if (!hasLastTick_ || (nowSec - lastTickTimeSec_) >= kIdleStopSec) {
-        // Fresh gesture (or >= 0.5s idle): stop old prediction, reset sequence
-        predictor_.resetSequence();
+        // Fresh gesture (or >= 0.5s idle): reset speed estimate
         hasLastTick_ = true;
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
-        predictedRateHz_ = 0.0;
+        emaSpeedHz_ = 0.0;
         catchupMode_ = false;
         pendingDelta_ += delta;
     } else {
         // Same-direction continuation (displacement strictly conserved)
-        const double dtSec = std::max(1e-4, nowSec - lastTickTimeSec_);
+        const double dtSec = std::clamp(nowSec - lastTickTimeSec_, 0.006, kIdleStopSec);
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
-        const double predNextDt = predictor_.observeAndPredict(dtSec, dir, notches, config_.enableLearning);
-        predictedRateHz_ = static_cast<double>(notches) / predNextDt;
+
+        const double vInst = static_cast<double>(notches) / dtSec;
+        if (emaSpeedHz_ <= 0.0) {
+            emaSpeedHz_ = vInst;
+        } else {
+            // Asymmetric EMA: respond rapidly to acceleration, smooth out minor deceleration jitter
+            const double alpha = (vInst > emaSpeedHz_) ? 0.55 : 0.30;
+            emaSpeedHz_ = alpha * vInst + (1.0 - alpha) * emaSpeedHz_;
+        }
+
         catchupMode_ = false;
         pendingDelta_ += delta;
     }
@@ -152,8 +157,7 @@ PollResult ScrollEngine::poll(double nowSec) {
     res.generation = generation_.load(std::memory_order_acquire);
 
     if (hasLastTick_ && (nowSec - lastTickTimeSec_) >= kIdleStopSec) {
-        predictor_.resetSequence();
-        predictedRateHz_ = 0.0;
+        emaSpeedHz_ = 0.0;
         if (pendingDelta_ == 0) {
             hasLastTick_ = false;
         }
@@ -205,7 +209,6 @@ PollResult ScrollEngine::poll(double nowSec) {
         fracAccum_ = 0.0;
     }
 
-    // Snap tiny tail (< 3 units) cleanly to zero when speed has decayed
     if (std::abs(pendingDelta_ - emit) <= 2 && s < 0.2) {
         emit = pendingDelta_;
         fracAccum_ = 0.0;
@@ -253,35 +256,13 @@ void ScrollEngine::refundEmitIfCurrent(int emitDelta, uint64_t expectedGen) {
     }
 }
 
-void ScrollEngine::resetModel() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    predictor_.resetModel();
-    pendingDelta_ = 0;
-    catchupMode_ = false;
-    fracAccum_ = 0.0;
-    hasNextFire_ = false;
-    hasLastTick_ = false;
-    predictedRateHz_ = 0.0;
-    generation_.fetch_add(1, std::memory_order_release);
-}
-
-bool ScrollEngine::saveModel(const std::filesystem::path& filePath) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return predictor_.saveWeights(filePath);
-}
-
-bool ScrollEngine::loadModel(const std::filesystem::path& filePath) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return predictor_.loadWeights(filePath);
-}
-
 EngineTelemetry ScrollEngine::getTelemetry(double nowSec) const {
     std::lock_guard<std::mutex> lock(mutex_);
     EngineTelemetry t;
     t.enabled = config_.enabled;
     const bool timedOut = (nowSec >= 0.0) && hasLastTick_ && ((nowSec - lastTickTimeSec_) >= kIdleStopSec);
     t.idleStopped = !hasLastTick_ || timedOut;
-    const double vEff = (nowSec >= 0.0) ? computeEffectiveSpeedLocked(nowSec) : (t.idleStopped ? 0.0 : predictedRateHz_);
+    const double vEff = (nowSec >= 0.0) ? computeEffectiveSpeedLocked(nowSec) : (t.idleStopped ? 0.0 : emaSpeedHz_);
     t.hardwareSpeedNotchesPerSec = vEff;
     t.silkiness = t.idleStopped ? 0.0 : computeSilkiness(vEff, config_);
     t.activeTauMs = config_.minTauMs + t.silkiness * (config_.maxTauMs - config_.minTauMs);
@@ -298,7 +279,6 @@ EngineTelemetry ScrollEngine::getTelemetry(double nowSec) const {
     }
     t.lastEmitStep = t.idleStopped ? 0 : lastEmitStep_;
     t.pendingDelta = pendingDelta_;
-    t.predictor = predictor_.getMetrics();
     return t;
 }
 

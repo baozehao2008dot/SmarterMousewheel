@@ -18,52 +18,44 @@ namespace {
 
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT_PTR kTimerTelemetryId = 1;
-constexpr UINT_PTR kTimerAutosaveId = 2;
 
 constexpr int ID_CHK_ENABLED = 101;
 constexpr int ID_CHK_AUTOBYPASS = 102;
 constexpr int ID_CHK_BYPASSCTRL = 103;
-constexpr int ID_CHK_LEARNING = 104;
-constexpr int ID_CHK_AUTOSTART = 105;
+constexpr int ID_CHK_AUTOSTART = 104;
 
 constexpr int ID_SLD_TARGETFPS = 201;
-constexpr int ID_SLD_KNEESPEED = 202;
-constexpr int ID_SLD_STEEPNESS = 203;
-constexpr int ID_SLD_CRISPTAU = 204;
-constexpr int ID_SLD_SILKYTAU = 205;
+constexpr int ID_SLD_LOGREF = 202;
+constexpr int ID_SLD_CURVEEXP = 203;
+constexpr int ID_SLD_MINTAU = 204;
+constexpr int ID_SLD_MAXTAU = 205;
 
 constexpr int ID_DEC_TARGETFPS = 211;
 constexpr int ID_INC_TARGETFPS = 212;
-constexpr int ID_DEC_KNEESPEED = 213;
-constexpr int ID_INC_KNEESPEED = 214;
-constexpr int ID_DEC_STEEPNESS = 215;
-constexpr int ID_INC_STEEPNESS = 216;
-constexpr int ID_DEC_CRISPTAU = 217;
-constexpr int ID_INC_CRISPTAU = 218;
-constexpr int ID_DEC_SILKYTAU = 219;
-constexpr int ID_INC_SILKYTAU = 220;
+constexpr int ID_DEC_LOGREF = 213;
+constexpr int ID_INC_LOGREF = 214;
+constexpr int ID_DEC_CURVEEXP = 215;
+constexpr int ID_INC_CURVEEXP = 216;
+constexpr int ID_DEC_MINTAU = 217;
+constexpr int ID_INC_MINTAU = 218;
+constexpr int ID_DEC_MAXTAU = 219;
+constexpr int ID_INC_MAXTAU = 220;
 
 constexpr int ID_EDT_TARGETFPS = 231;
-constexpr int ID_EDT_KNEESPEED = 232;
-constexpr int ID_EDT_STEEPNESS = 233;
-constexpr int ID_EDT_CRISPTAU = 234;
-constexpr int ID_EDT_SILKYTAU = 235;
+constexpr int ID_EDT_LOGREF = 232;
+constexpr int ID_EDT_CURVEEXP = 233;
+constexpr int ID_EDT_MINTAU = 234;
+constexpr int ID_EDT_MAXTAU = 235;
 constexpr int ID_EDT_EXCLUDED = 236;
 
 constexpr int ID_BTN_EXPORT_CFG = 251;
 constexpr int ID_BTN_IMPORT_CFG = 252;
-constexpr int ID_BTN_BLIND_A = 253;
-constexpr int ID_BTN_BLIND_B = 254;
-constexpr int ID_BTN_BLIND_REVEAL = 255;
-
-constexpr int ID_BTN_RESET_MODEL = 301;
 constexpr int ID_BTN_RESET_CFG = 302;
 constexpr int ID_BTN_HIDE = 303;
 constexpr int ID_BTN_EXIT = 304;
 
 constexpr int ID_MENU_TOGGLE = 401;
 constexpr int ID_MENU_SETTINGS = 402;
-constexpr int ID_MENU_RESET_MODEL = 403;
 constexpr int ID_MENU_EXIT = 404;
 
 constexpr wchar_t kWindowClassName[] = L"SmoothWheelSettingsWnd";
@@ -107,12 +99,10 @@ int getWindowDpiSafe(HWND hwnd) {
 
 TrayUI::TrayUI(HINSTANCE hInstance,
                ScrollEngine& engine,
-               const std::filesystem::path& configPath,
-               const std::filesystem::path& modelPath)
+               const std::filesystem::path& configPath)
     : hInstance_(hInstance),
       engine_(engine),
-      configPath_(configPath),
-      modelPath_(modelPath) {}
+      configPath_(configPath) {}
 
 TrayUI::~TrayUI() {
     if (trayAdded_) {
@@ -166,7 +156,7 @@ HICON TrayUI::createStatusIcon(bool active) const {
     if (!colorBmp || !bits) return LoadIconW(nullptr, IDI_APPLICATION);
 
     auto* pixels = static_cast<uint32_t*>(bits);
-    const uint32_t bgColor = active ? 0xFF16A34Au : 0xFF6B7280u; // Green active / Gray paused
+    const uint32_t bgColor = active ? 0xFF16A34Au : 0xFF6B7280u;
     const uint32_t rimColor = active ? 0xFF15803Du : 0xFF4B5563u;
     const uint32_t wheelColor = 0xFFFFFFFFu;
 
@@ -180,7 +170,6 @@ HICON TrayUI::createStatusIcon(bool active) const {
             uint32_t col = 0x00000000u;
             if (r2 <= 14.5f * 14.5f) {
                 col = (r2 >= 12.2f * 12.2f) ? rimColor : bgColor;
-                // Draw a crisp mouse scroll wheel capsule in the center
                 if (std::abs(dx) <= 3.0f && std::abs(dy) <= 7.0f) {
                     col = wheelColor;
                 }
@@ -226,13 +215,13 @@ bool TrayUI::create(bool showInitially) {
         kWindowClassName,
         L"SmoothWheel — 自适应滚轮插帧设置",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 480, 460,
+        CW_USEDEFAULT, CW_USEDEFAULT, 545, 520,
         nullptr, nullptr, hInstance_, this);
     if (!hwnd_) return false;
 
     dpi_ = getWindowDpiSafe(hwnd_);
     const int winW = scaleDpi(545);
-    const int winH = scaleDpi(615);
+    const int winH = scaleDpi(525);
     RECT workArea{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const int posX = workArea.right - winW - scaleDpi(24);
@@ -251,7 +240,6 @@ bool TrayUI::create(bool showInitially) {
     createControls();
     syncControlsFromConfig();
 
-    // Add system tray icon
     nid_.cbSize = sizeof(nid_);
     nid_.hWnd = hwnd_;
     nid_.uID = 1;
@@ -261,8 +249,6 @@ bool TrayUI::create(bool showInitially) {
     trayAdded_ = (Shell_NotifyIconW(NIM_ADD, &nid_) != FALSE);
 
     SetTimer(hwnd_, kTimerTelemetryId, 100, nullptr);
-    SetTimer(hwnd_, kTimerAutosaveId, 60000, nullptr);
-    lastSavedSamples_ = engine_.getTelemetry().predictor.sampleCount;
 
     if (showInitially) {
         showSettings();
@@ -280,7 +266,6 @@ void TrayUI::createControls() {
     const int x = s(16);
     const int fullW = s(496);
 
-    // Checkboxes
     chkEnabled_ = CreateWindowExW(0, L"BUTTON", L"启用全局滚轮插帧接管",
         WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
         reinterpret_cast<HMENU>(ID_CHK_ENABLED), hInstance_, nullptr);
@@ -299,17 +284,11 @@ void TrayUI::createControls() {
     setFont(chkBypassCtrl_);
     y += s(24);
 
-    chkEnableLearning_ = CreateWindowExW(0, L"BUTTON", L"启用在线学习模型 (NLMS + 持续隐状态 GRU 预测速度)",
-        WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
-        reinterpret_cast<HMENU>(ID_CHK_LEARNING), hInstance_, nullptr);
-    setFont(chkEnableLearning_);
-    y += s(24);
-
     chkAutoStart_ = CreateWindowExW(0, L"BUTTON", L"开机自动启动 (静默运行在系统托盘)",
         WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, x, y, fullW, s(22), hwnd_,
         reinterpret_cast<HMENU>(ID_CHK_AUTOSTART), hInstance_, nullptr);
     setFont(chkAutoStart_);
-    y += s(28);
+    y += s(30);
 
     // Config profile row: Default + Import / Export custom config
     HWND lblPreset = CreateWindowExW(0, L"STATIC", L"配置管理:", WS_CHILD | WS_VISIBLE,
@@ -327,25 +306,8 @@ void TrayUI::createControls() {
     HWND bExport = CreateWindowExW(0, L"BUTTON", L"导出配置...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_EXPORT_CFG), hInstance_, nullptr);
     setFont(bExport);
-    y += s(30);
-
-    // EMA vs GRU A/B blind test row
-    HWND lblBlind = CreateWindowExW(0, L"STATIC", L"EMA/GRU盲测:", WS_CHILD | WS_VISIBLE,
-        x, y + s(4), s(96), s(20), hwnd_, nullptr, hInstance_, nullptr);
-    setFont(lblBlind, true);
-
-    HWND bBlindA = CreateWindowExW(0, L"BUTTON", L"盲测方案 A", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_A), hInstance_, nullptr);
-    setFont(bBlindA);
-    HWND bBlindB = CreateWindowExW(0, L"BUTTON", L"盲测方案 B", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100) + pBtnW + s(8), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_B), hInstance_, nullptr);
-    setFont(bBlindB);
-    HWND bReveal = CreateWindowExW(0, L"BUTTON", L"揭晓 A/B 答案", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-        x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_REVEAL), hInstance_, nullptr);
-    setFont(bReveal);
     y += s(32);
 
-    // High-precision sliders with - / + fine-nudge buttons AND direct editable numeric boxes
     auto addSliderRow = [&](const wchar_t* title, const wchar_t* unit,
                             int sldId, int decId, int incId, int edtId,
                             int minVal, int maxVal, int pageSize, HWND& sldOut, HWND& edtOut) {
@@ -385,14 +347,13 @@ void TrayUI::createControls() {
         y += s(32);
     };
 
-    // Wide-range, exact 1-unit resolution sliders + direct input boxes
     addSliderRow(L"目标插帧帧率:", L"Hz", ID_SLD_TARGETFPS, ID_DEC_TARGETFPS, ID_INC_TARGETFPS, ID_EDT_TARGETFPS, 30, 360, 10, sldTargetFps_, edtTargetFps_);
-    addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_KNEESPEED, ID_DEC_KNEESPEED, ID_INC_KNEESPEED, ID_EDT_KNEESPEED, 0, 100, 5, sldLogRefSpeed_, edtLogRefSpeed_);
-    addSliderRow(L"曲线斜率指数:", L"", ID_SLD_STEEPNESS, ID_DEC_STEEPNESS, ID_INC_STEEPNESS, ID_EDT_STEEPNESS, 2, 100, 5, sldCurveExp_, edtCurveExp_);
-    addSliderRow(L"最小阻尼 τ_min:", L"ms", ID_SLD_CRISPTAU, ID_DEC_CRISPTAU, ID_INC_CRISPTAU, ID_EDT_CRISPTAU, 1, 150, 5, sldMinTau_, edtMinTau_);
-    addSliderRow(L"最大阻尼 τ_max:", L"ms", ID_SLD_SILKYTAU, ID_DEC_SILKYTAU, ID_INC_SILKYTAU, ID_EDT_SILKYTAU, 10, 500, 10, sldMaxTau_, edtMaxTau_);
+    addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_LOGREF, ID_DEC_LOGREF, ID_INC_LOGREF, ID_EDT_LOGREF, 0, 100, 5, sldLogRefSpeed_, edtLogRefSpeed_);
+    addSliderRow(L"曲线斜率指数:", L"", ID_SLD_CURVEEXP, ID_DEC_CURVEEXP, ID_INC_CURVEEXP, ID_EDT_CURVEEXP, 2, 100, 5, sldCurveExp_, edtCurveExp_);
+    addSliderRow(L"最小阻尼 τ_min:", L"ms", ID_SLD_MINTAU, ID_DEC_MINTAU, ID_INC_MINTAU, ID_EDT_MINTAU, 1, 150, 5, sldMinTau_, edtMinTau_);
+    addSliderRow(L"最大阻尼 τ_max:", L"ms", ID_SLD_MAXTAU, ID_DEC_MAXTAU, ID_INC_MAXTAU, ID_EDT_MAXTAU, 10, 500, 10, sldMaxTau_, edtMaxTau_);
 
-    // Excluded processes row (for games / CAD / remote desktop)
+    // Excluded processes row
     HWND lblExcl = CreateWindowExW(0, L"STATIC", L"排除进程 (逗号分隔):", WS_CHILD | WS_VISIBLE,
         x, y + s(4), s(140), s(20), hwnd_, nullptr, hInstance_, nullptr);
     setFont(lblExcl);
@@ -402,46 +363,35 @@ void TrayUI::createControls() {
         reinterpret_cast<HMENU>(ID_EDT_EXCLUDED), hInstance_, nullptr);
     setFont(edtExcluded_);
     SetWindowSubclass(edtExcluded_, editSubclassProc, static_cast<UINT_PTR>(ID_EDT_EXCLUDED), reinterpret_cast<DWORD_PTR>(this));
-    y += s(32);
+    y += s(34);
 
-    y += s(4);
-
-    // Live Telemetry Group
-    HWND grp = CreateWindowExW(0, L"BUTTON", L"实时遥测与在线模型状态",
-        WS_CHILD | WS_VISIBLE | BS_GROUPBOX, x, y, fullW, s(96), hwnd_, nullptr, hInstance_, nullptr);
+    // Compact live telemetry group
+    HWND grp = CreateWindowExW(0, L"BUTTON", L"实时遥测",
+        WS_CHILD | WS_VISIBLE | BS_GROUPBOX, x, y, fullW, s(72), hwnd_, nullptr, hInstance_, nullptr);
     setFont(grp, true);
 
     lblTelemetry1_ = CreateWindowExW(0, L"STATIC", L"状态: 待机",
         WS_CHILD | WS_VISIBLE, x + s(12), y + s(22), fullW - s(24), s(20), hwnd_, nullptr, hInstance_, nullptr);
     setFont(lblTelemetry1_);
 
-    lblTelemetry2_ = CreateWindowExW(0, L"STATIC", L"总帧率: -- Hz | 等分数 M: 1 | 单步: 120",
+    lblTelemetry2_ = CreateWindowExW(0, L"STATIC", L"实测帧率: 0 Hz | 丝滑度: 0% | 阻尼 τ: 15 ms | 单步: 0",
         WS_CHILD | WS_VISIBLE, x + s(12), y + s(44), fullW - s(24), s(20), hwnd_, nullptr, hInstance_, nullptr);
     setFont(lblTelemetry2_);
 
-    lblTelemetry3_ = CreateWindowExW(0, L"STATIC", L"预测下步: -- ms | MAE: -- ms | GRU权重: 0%",
-        WS_CHILD | WS_VISIBLE, x + s(12), y + s(66), fullW - s(24), s(20), hwnd_, nullptr, hInstance_, nullptr);
-    setFont(lblTelemetry3_);
+    y += s(82);
 
-    y += s(108);
-
-    // Action buttons (clean 3-button bottom row)
-    const int btnW = s(160);
+    // Clean 2-button bottom row
+    const int btnW = s(244);
     const int btnH = s(28);
     const int gap = s(8);
 
-    HWND bResetModel = CreateWindowExW(0, L"BUTTON", L"重置学习模型",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y, btnW, btnH, hwnd_,
-        reinterpret_cast<HMENU>(ID_BTN_RESET_MODEL), hInstance_, nullptr);
-    setFont(bResetModel);
-
     HWND bHide = CreateWindowExW(0, L"BUTTON", L"隐藏到托盘",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + (btnW + gap), y, btnW, btnH, hwnd_,
+        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y, btnW, btnH, hwnd_,
         reinterpret_cast<HMENU>(ID_BTN_HIDE), hInstance_, nullptr);
     setFont(bHide);
 
     HWND bExit = CreateWindowExW(0, L"BUTTON", L"退出程序",
-        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + 2 * (btnW + gap), y, btnW, btnH, hwnd_,
+        WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + btnW + gap, y, btnW, btnH, hwnd_,
         reinterpret_cast<HMENU>(ID_BTN_EXIT), hInstance_, nullptr);
     setFont(bExit);
 }
@@ -456,12 +406,12 @@ LRESULT CALLBACK TrayUI::editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LP
             } else {
                 self->applyEditBoxToEngine(static_cast<int>(uIdSubclass));
             }
-            SetFocus(self->hwnd_); // Commit cleanly without system beep
+            SetFocus(self->hwnd_);
         }
         return 0;
     }
     if (msg == WM_CHAR && wParam == VK_RETURN) {
-        return 0; // Suppress default beep on Enter in single-line EDIT
+        return 0;
     }
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
@@ -501,17 +451,16 @@ void TrayUI::applyEditBoxToEngine(int editId) {
     HWND edt = nullptr;
     switch (editId) {
     case ID_EDT_TARGETFPS: edt = edtTargetFps_; break;
-    case ID_EDT_KNEESPEED: edt = edtLogRefSpeed_; break;
-    case ID_EDT_STEEPNESS: edt = edtCurveExp_; break;
-    case ID_EDT_CRISPTAU:  edt = edtMinTau_; break;
-    case ID_EDT_SILKYTAU:  edt = edtMaxTau_; break;
+    case ID_EDT_LOGREF:    edt = edtLogRefSpeed_; break;
+    case ID_EDT_CURVEEXP:  edt = edtCurveExp_; break;
+    case ID_EDT_MINTAU:    edt = edtMinTau_; break;
+    case ID_EDT_MAXTAU:    edt = edtMaxTau_; break;
     default: return;
     }
 
     wchar_t buf[64]{};
     GetWindowTextW(edt, buf, 63);
     std::wstring s(buf);
-    // Trim whitespace
     const auto b = s.find_first_not_of(L" \t\r\n");
     if (b == std::wstring::npos) {
         syncControlsFromConfig();
@@ -522,17 +471,17 @@ void TrayUI::applyEditBoxToEngine(int editId) {
 
     ScrollConfig cfg = engine_.getConfig();
     try {
-        if (editId == ID_EDT_KNEESPEED &&
+        if (editId == ID_EDT_LOGREF &&
             (s == L"∞" || s == L"inf" || s == L"INF" || s == L"+inf" || s == L"Inf")) {
             cfg.logRefSpeed = std::numeric_limits<double>::infinity();
         } else {
             const double v = std::stod(s);
             switch (editId) {
             case ID_EDT_TARGETFPS: cfg.targetFps = static_cast<int>(std::llround(v)); break;
-            case ID_EDT_KNEESPEED: cfg.logRefSpeed = v; break;
-            case ID_EDT_STEEPNESS: cfg.curveExponent = v; break;
-            case ID_EDT_CRISPTAU:  cfg.minTauMs = v; break;
-            case ID_EDT_SILKYTAU:  cfg.maxTauMs = v; break;
+            case ID_EDT_LOGREF:    cfg.logRefSpeed = v; break;
+            case ID_EDT_CURVEEXP:  cfg.curveExponent = v; break;
+            case ID_EDT_MINTAU:    cfg.minTauMs = v; break;
+            case ID_EDT_MAXTAU:    cfg.maxTauMs = v; break;
             default: break;
             }
         }
@@ -540,7 +489,7 @@ void TrayUI::applyEditBoxToEngine(int editId) {
         engine_.setConfig(cfg);
         saveConfig(cfg, configPath_);
     } catch (...) {
-        // Invalid text -> revert to current config cleanly
+        // Revert invalid input cleanly
     }
     syncControlsFromConfig();
 }
@@ -601,38 +550,6 @@ void TrayUI::importConfigDialog() {
     }
 }
 
-void TrayUI::selectBlindArm(bool armA) {
-    if (!blindTestActive_) {
-        blindTestActive_ = true;
-        // Randomize A/B assignment using high-res counter low bit
-        LARGE_INTEGER qpc{};
-        QueryPerformanceCounter(&qpc);
-        blindArmAIsGru_ = ((qpc.QuadPart & 1) != 0);
-    }
-    blindCurrentIsA_ = armA;
-    const bool useGru = armA ? blindArmAIsGru_ : !blindArmAIsGru_;
-    ScrollConfig cfg = engine_.getConfig();
-    cfg.enableLearning = useGru;
-    engine_.setConfig(cfg);
-    syncControlsFromConfig();
-    refreshTelemetry();
-}
-
-void TrayUI::revealBlindTest() {
-    if (!blindTestActive_) {
-        MessageBoxW(hwnd_, L"请先点击「盲测方案 A」和「盲测方案 B」分别滚动体验，再点揭晓答案。",
-                    L"EMA vs GRU 盲测", MB_OK | MB_ICONINFORMATION);
-        return;
-    }
-    blindTestActive_ = false;
-    const wchar_t* msg = blindArmAIsGru_
-        ? L"盲测答案揭晓：\n\n• 方案 A = NLMS + GRU 在线学习模型\n• 方案 B = 纯 EMA 基线"
-        : L"盲测答案揭晓：\n\n• 方案 A = 纯 EMA 基线\n• 方案 B = NLMS + GRU 在线学习模型";
-    MessageBoxW(hwnd_, msg, L"EMA vs GRU 盲测结果", MB_OK | MB_ICONINFORMATION);
-    syncControlsFromConfig();
-    refreshTelemetry();
-}
-
 void TrayUI::syncControlsFromConfig() {
     updatingControls_ = true;
     const ScrollConfig cfg = engine_.getConfig();
@@ -640,9 +557,6 @@ void TrayUI::syncControlsFromConfig() {
     SendMessageW(chkEnabled_, BM_SETCHECK, cfg.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkAutoBypass_, BM_SETCHECK, cfg.autoBypassPrecision ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkBypassCtrl_, BM_SETCHECK, cfg.bypassWithCtrl ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(chkEnableLearning_, BM_SETCHECK,
-                 blindTestActive_ ? BST_INDETERMINATE : (cfg.enableLearning ? BST_CHECKED : BST_UNCHECKED), 0);
-    EnableWindow(chkEnableLearning_, !blindTestActive_);
     SendMessageW(chkAutoStart_, BM_SETCHECK, isAutoStartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
 
     SendMessageW(sldTargetFps_, TBM_SETPOS, TRUE, static_cast<LPARAM>(cfg.targetFps));
@@ -676,9 +590,6 @@ void TrayUI::applyControlsToEngine(bool fromSliderDrag) {
     cfg.enabled = (SendMessageW(chkEnabled_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.autoBypassPrecision = (SendMessageW(chkAutoBypass_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.bypassWithCtrl = (SendMessageW(chkBypassCtrl_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    if (!blindTestActive_) {
-        cfg.enableLearning = (SendMessageW(chkEnableLearning_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    }
 
     cfg.targetFps = static_cast<int>(SendMessageW(sldTargetFps_, TBM_GETPOS, 0, 0));
     cfg.logRefSpeed = sliderPosToLogRefSpeed(static_cast<int>(SendMessageW(sldLogRefSpeed_, TBM_GETPOS, 0, 0)));
@@ -690,7 +601,6 @@ void TrayUI::applyControlsToEngine(bool fromSliderDrag) {
     engine_.setConfig(cfg);
     saveConfig(cfg, configPath_);
     if (fromSliderDrag) {
-        // Never call TBM_SETPOS while user is dragging; only update numeric readouts!
         updateValueLabels(cfg);
         updateTrayIcon();
     } else {
@@ -704,7 +614,7 @@ void TrayUI::refreshTelemetry() {
     const EngineTelemetry t = engine_.getTelemetry(steadyNowSec());
     const wchar_t* stateStr = !t.enabled
         ? L"已暂停"
-        : (t.idleStopped ? L"待机 (0.5s静止，已停止预测)" : L"连续对数插帧中");
+        : (t.idleStopped ? L"待机 (0.5s静止)" : L"连续对数插帧中");
 
     wchar_t buf[192];
     std::swprintf(buf, 192, L"状态: %ls   |   速度: %.1f 格/s   |   余量: %d",
@@ -714,18 +624,6 @@ void TrayUI::refreshTelemetry() {
     std::swprintf(buf, 192, L"实测帧率: %.0f Hz | 丝滑度: %.0f%% | 阻尼 τ: %.0f ms | 单步: %d",
                   t.measuredFps, t.silkiness * 100.0, t.activeTauMs, t.lastEmitStep);
     SetWindowTextW(lblTelemetry2_, buf);
-
-    if (blindTestActive_) {
-        std::swprintf(buf, 192, L"[A/B 盲测进行中] 当前正在测试: 方案 %ls (已隐藏模型细节)",
-                      blindCurrentIsA_ ? L"A" : L"B");
-    } else {
-        std::swprintf(buf, 192, L"预测下步: %.1f ms | MAE: %.1f ms | GRU权重: %.0f%% | 样本: %llu",
-                      t.predictor.predictedNextDtSec * 1000.0,
-                      t.predictor.blendedMaeMs,
-                      t.predictor.gruWeight * 100.0,
-                      static_cast<unsigned long long>(t.predictor.sampleCount));
-    }
-    SetWindowTextW(lblTelemetry3_, buf);
 }
 
 void TrayUI::updateTrayIcon() {
@@ -791,7 +689,6 @@ void TrayUI::showTrayContextMenu() {
     AppendMenuW(menu, MF_STRING, ID_MENU_TOGGLE, enabled ? L"暂停接管" : L"启用接管");
     AppendMenuW(menu, MF_STRING, ID_MENU_SETTINGS, L"打开设置面板...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, ID_MENU_RESET_MODEL, L"重置学习模型");
     AppendMenuW(menu, MF_STRING, ID_MENU_EXIT, L"退出 SmoothWheel");
 
     POINT pt{};
@@ -832,7 +729,7 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
         const int code = HIWORD(wParam);
-        if (code == EN_KILLFOCUS && id >= ID_EDT_TARGETFPS && id <= ID_EDT_SILKYTAU) {
+        if (code == EN_KILLFOCUS && id >= ID_EDT_TARGETFPS && id <= ID_EDT_MAXTAU) {
             applyEditBoxToEngine(id);
             return 0;
         }
@@ -844,7 +741,6 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_CHK_ENABLED:
         case ID_CHK_AUTOBYPASS:
         case ID_CHK_BYPASSCTRL:
-        case ID_CHK_LEARNING:
             applyControlsToEngine(false);
             break;
         case ID_CHK_AUTOSTART:
@@ -856,32 +752,16 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_BTN_EXPORT_CFG:
             exportConfigDialog();
             break;
-        case ID_BTN_BLIND_A:
-            selectBlindArm(true);
-            break;
-        case ID_BTN_BLIND_B:
-            selectBlindArm(false);
-            break;
-        case ID_BTN_BLIND_REVEAL:
-            revealBlindTest();
-            break;
         case ID_DEC_TARGETFPS: nudgeSlider(sldTargetFps_, -1); break;
         case ID_INC_TARGETFPS: nudgeSlider(sldTargetFps_, +1); break;
-        case ID_DEC_KNEESPEED: nudgeSlider(sldLogRefSpeed_, -1); break;
-        case ID_INC_KNEESPEED: nudgeSlider(sldLogRefSpeed_, +1); break;
-        case ID_DEC_STEEPNESS: nudgeSlider(sldCurveExp_, -1); break;
-        case ID_INC_STEEPNESS: nudgeSlider(sldCurveExp_, +1); break;
-        case ID_DEC_CRISPTAU:  nudgeSlider(sldMinTau_, -1); break;
-        case ID_INC_CRISPTAU:  nudgeSlider(sldMinTau_, +1); break;
-        case ID_DEC_SILKYTAU:  nudgeSlider(sldMaxTau_, -1); break;
-        case ID_INC_SILKYTAU:  nudgeSlider(sldMaxTau_, +1); break;
-        case ID_BTN_RESET_MODEL:
-        case ID_MENU_RESET_MODEL:
-            engine_.resetModel();
-            engine_.saveModel(modelPath_);
-            lastSavedSamples_ = 0;
-            refreshTelemetry();
-            break;
+        case ID_DEC_LOGREF:    nudgeSlider(sldLogRefSpeed_, -1); break;
+        case ID_INC_LOGREF:    nudgeSlider(sldLogRefSpeed_, +1); break;
+        case ID_DEC_CURVEEXP:  nudgeSlider(sldCurveExp_, -1); break;
+        case ID_INC_CURVEEXP:  nudgeSlider(sldCurveExp_, +1); break;
+        case ID_DEC_MINTAU:    nudgeSlider(sldMinTau_, -1); break;
+        case ID_INC_MINTAU:    nudgeSlider(sldMinTau_, +1); break;
+        case ID_DEC_MAXTAU:    nudgeSlider(sldMaxTau_, -1); break;
+        case ID_INC_MAXTAU:    nudgeSlider(sldMaxTau_, +1); break;
         case ID_BTN_RESET_CFG: {
             ScrollConfig def;
             engine_.setConfig(def);
@@ -920,12 +800,6 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_TIMER:
         if (wParam == kTimerTelemetryId) {
             refreshTelemetry();
-        } else if (wParam == kTimerAutosaveId) {
-            const uint64_t samples = engine_.getTelemetry().predictor.sampleCount;
-            if (samples > lastSavedSamples_) {
-                engine_.saveModel(modelPath_);
-                lastSavedSamples_ = samples;
-            }
         }
         return 0;
 
@@ -935,7 +809,6 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_DESTROY:
         KillTimer(hwnd_, kTimerTelemetryId);
-        KillTimer(hwnd_, kTimerAutosaveId);
         return 0;
 
     default:
