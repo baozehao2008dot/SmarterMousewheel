@@ -5,7 +5,7 @@ try {
         New-Item -ItemType Directory -Path "build" | Out-Null
     }
 
-    $commonFlags = @("-std=c++20", "-O2", "-Wall", "-Wextra", "-Isrc")
+    $commonFlags = @("-std=c++20", "-O2", "-Wall", "-Wextra", "-finput-charset=UTF-8", "-Isrc")
     $coreSrc = @("src/config.cpp", "src/timing_predictor.cpp", "src/scroll_engine.cpp")
 
     Write-Host "[1/2] Building SmoothWheel.exe ..." -ForegroundColor Cyan
