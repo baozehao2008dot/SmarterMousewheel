@@ -4,6 +4,7 @@
 #include "timing_predictor.h"
 
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <mutex>

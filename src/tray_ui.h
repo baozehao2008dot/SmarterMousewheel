@@ -2,6 +2,7 @@
 
 #include "config.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <windows.h>
 #include <shellapi.h>
