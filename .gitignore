@@ -1,0 +1,18 @@
+# Build artifacts
+build/
+*.exe
+*.obj
+*.o
+*.a
+*.pdb
+
+# Runtime user config & learned model weights
+smoothwheel.ini
+model_weights.bin
+
+# IDE / OS
+.vscode/
+.vs/
+*.user
+Thumbs.db
+.DS_Store
