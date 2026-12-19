@@ -40,8 +40,6 @@ bool WheelScheduler::start() {
 
     running_.store(true);
     worker_ = std::thread(&WheelScheduler::threadMain, this);
-    // Slightly elevate scheduler priority so sub-frame pacing stays silky under load
-    SetThreadPriority(worker_.native_handle(), THREAD_PRIORITY_ABOVE_NORMAL);
     return true;
 }
 
@@ -85,6 +83,8 @@ bool WheelScheduler::injectWheel(int delta) {
 }
 
 void WheelScheduler::threadMain() {
+    // Portable across Win32-thread and POSIX-thread (winpthreads) MinGW/MSVC toolchains
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     HANDLE waitHandles[2] = { wakeEvent_, timer_ };
 
     while (running_.load()) {
