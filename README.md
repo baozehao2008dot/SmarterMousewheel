@@ -23,8 +23,8 @@ Windows 系统级全局自适应鼠标滚轮插帧与在线学习工具（C++20 
 
 ## 快速使用
 
-1. 从 GitHub Actions 产物或 Releases 下载 `SmoothWheel.exe`（或按下方说明自行编译）。
-2. 双击运行，右下角系统托盘出现绿色滚轮图标并弹出设置面板；可先点上方预设一键体验，再按喜好微调滑块或直接输入数值。
+1. 前往 [Releases 页面](https://github.com/baozehao2008dot/SmarterMousewheel/releases/latest) 直接下载免安装绿色单文件 **`SmoothWheel.exe`**（无需安装任何运行库）。
+2. 放到任意固定文件夹（如 `D:\Tools\SmoothWheel\`）双击运行，右下角系统托盘出现绿色滚轮图标并弹出设置面板；如需开机自启，直接勾选「开机自动启动」。
 3. 配置文件 `smoothwheel.ini` 与学习权重 `model_weights.bin` 会自动保存在程序同目录下。
 
 ### 常见说明
