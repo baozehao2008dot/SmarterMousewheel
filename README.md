@@ -26,7 +26,12 @@ Windows 系统级全局自适应鼠标滚轮插帧工具（C++20 / Win32，静�
 ### 常见说明
 
 - **管理员权限窗口（UIPI）**：普通权限下无法向以管理员身份运行的窗口注入滚轮事件；如需在管理员窗口中生效，右键以管理员身份运行 `SmoothWheel.exe` 即可。
-- **游戏 / 专业软件兼容**：在「排除进程」栏填写进程名（逗号分隔，如 `cs2.exe,blender.exe,mstsc.exe`）按回车保存，光标悬停在对应软件窗口时自动透传原始滚轮。
+- **解决部分软件滚动发黏（双重阻尼）**：
+  - **无法单独关自带平滑的 WinUI / UWP 应用**：默认已将 `notepad.exe,systemsettings.exe` 加入「排除进程」自动放行；如需排除更多（如 `winstore.app.exe`、`photos.exe`、`winword.exe`、`excel.exe`、`onenote.exe` 或游戏/远程桌面 `cs2.exe`、`blender.exe`、`mstsc.exe`），在弹窗「排除进程」栏用逗号追加并回车保存即可。
+  - **浏览器 / 编辑器（推荐关闭自带平滑，交给 SmoothWheel 独占接管）**：
+    - **Chrome / Edge / Brave**：地址栏打开 `chrome://flags/#smooth-scrolling` 或 `edge://flags/#smooth-scrolling` 设为 **Disabled** 并重启；
+    - **Firefox**：设置 → 常规 → 浏览 → 取消勾选「使用平滑滚动」；
+    - **VS Code**：设置中关闭 `Editor: Smooth Scrolling` 与 `Workbench > List: Smooth Scrolling`。
 
 ## 自行构建与测试
 

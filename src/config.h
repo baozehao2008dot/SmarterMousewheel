@@ -17,8 +17,8 @@ struct ScrollConfig {
     double minTauMs = 15.0;          // Min damping tau_min in ms (1..150)
     double maxTauMs = 100.0;         // Max damping tau_max in ms (10..500)
 
-    // Comma-separated lowercase process names to auto-bypass (e.g. "cs2.exe,blender.exe")
-    std::string excludedProcesses;
+    // Comma-separated lowercase process names to auto-bypass (e.g. "notepad.exe,systemsettings.exe")
+    std::string excludedProcesses = "notepad.exe,systemsettings.exe";
 
     void clamp();
     std::unordered_set<std::string> buildExcludedProcessSet() const;
