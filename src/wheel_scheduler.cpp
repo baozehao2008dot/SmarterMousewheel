@@ -74,14 +74,14 @@ void WheelScheduler::notify() {
     }
 }
 
-void WheelScheduler::injectWheel(int delta) {
-    if (delta == 0) return;
+bool WheelScheduler::injectWheel(int delta) {
+    if (delta == 0) return true;
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = MOUSEEVENTF_WHEEL;
     input.mi.mouseData = static_cast<DWORD>(delta);
     input.mi.dwExtraInfo = kInjectedMagic;
-    SendInput(1, &input, sizeof(INPUT));
+    return SendInput(1, &input, sizeof(INPUT)) == 1;
 }
 
 void WheelScheduler::threadMain() {
@@ -91,8 +91,12 @@ void WheelScheduler::threadMain() {
         const double now = steadyNowSec();
         const PollResult res = engine_.poll(now);
 
-        if (res.emitDelta != 0 && res.generation == engine_.currentGeneration()) {
-            injectWheel(res.emitDelta);
+        if (res.emitDelta != 0) {
+            if (res.generation == engine_.currentGeneration()) {
+                if (!injectWheel(res.emitDelta)) {
+                    engine_.refundEmitIfCurrent(res.emitDelta, res.generation);
+                }
+            }
         }
 
         if (!res.hasPending) {

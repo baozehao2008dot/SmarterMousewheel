@@ -35,6 +35,8 @@ private:
     void applyExcludedProcessesFromUi();
     void exportConfigDialog();
     void importConfigDialog();
+    void selectBlindArm(bool armA);
+    void revealBlindTest();
     void nudgeSlider(HWND sld, int delta);
     static LRESULT CALLBACK editSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
                                              UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
@@ -62,6 +64,11 @@ private:
     bool updatingControls_ = false;
     uint64_t lastSavedSamples_ = 0;
 
+    // A/B blind test state (randomly maps A/B to Pure EMA vs NLMS+GRU)
+    bool blindTestActive_ = false;
+    bool blindArmAIsGru_ = true;
+    bool blindCurrentIsA_ = true;
+
     // Controls
     HWND chkEnabled_ = nullptr;
     HWND chkAutoBypass_ = nullptr;
@@ -71,14 +78,14 @@ private:
 
     HWND sldTargetFps_ = nullptr;
     HWND edtTargetFps_ = nullptr;
-    HWND sldKneeSpeed_ = nullptr;
-    HWND edtKneeSpeed_ = nullptr;
-    HWND sldSteepness_ = nullptr;
-    HWND edtSteepness_ = nullptr;
-    HWND sldCrispTau_ = nullptr;
-    HWND edtCrispTau_ = nullptr;
-    HWND sldSilkyTau_ = nullptr;
-    HWND edtSilkyTau_ = nullptr;
+    HWND sldLogRefSpeed_ = nullptr;
+    HWND edtLogRefSpeed_ = nullptr;
+    HWND sldCurveExp_ = nullptr;
+    HWND edtCurveExp_ = nullptr;
+    HWND sldMinTau_ = nullptr;
+    HWND edtMinTau_ = nullptr;
+    HWND sldMaxTau_ = nullptr;
+    HWND edtMaxTau_ = nullptr;
 
     HWND edtExcluded_ = nullptr;
 

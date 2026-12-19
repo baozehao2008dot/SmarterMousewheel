@@ -12,18 +12,18 @@ namespace smoothwheel {
 
 void ScrollConfig::clamp() {
     targetFps = std::clamp(targetFps, 30, 360);
-    if (std::isnan(kneeSpeed) || kneeSpeed < 0.0) {
-        kneeSpeed = 0.0;
-    } else if (std::isinf(kneeSpeed)) {
-        kneeSpeed = std::numeric_limits<double>::infinity();
+    if (std::isnan(logRefSpeed) || logRefSpeed < 0.0) {
+        logRefSpeed = 0.0;
+    } else if (std::isinf(logRefSpeed)) {
+        logRefSpeed = std::numeric_limits<double>::infinity();
     }
-    kneeSteepness = std::clamp(kneeSteepness, 0.10, 5.00);
-    crispTauMs = std::clamp(crispTauMs, 1.0, 150.0);
-    silkyTauMs = std::clamp(silkyTauMs, crispTauMs, 500.0);
+    curveExponent = std::clamp(curveExponent, 0.10, 5.00);
+    minTauMs = std::clamp(minTauMs, 1.0, 150.0);
+    maxTauMs = std::clamp(maxTauMs, minTauMs, 500.0);
 }
 
-std::vector<std::string> ScrollConfig::parsedExcludedProcesses() const {
-    std::vector<std::string> list;
+std::unordered_set<std::string> ScrollConfig::buildExcludedProcessSet() const {
+    std::unordered_set<std::string> set;
     std::stringstream ss(excludedProcesses);
     std::string item;
     while (std::getline(ss, item, ',')) {
@@ -35,10 +35,10 @@ std::vector<std::string> ScrollConfig::parsedExcludedProcesses() const {
             ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         }
         if (!clean.empty()) {
-            list.push_back(std::move(clean));
+            set.insert(std::move(clean));
         }
     }
-    return list;
+    return set;
 }
 
 bool saveConfig(const ScrollConfig& cfg, const std::filesystem::path& filePath) {
@@ -52,14 +52,14 @@ bool saveConfig(const ScrollConfig& cfg, const std::filesystem::path& filePath) 
     out << "bypassWithCtrl=" << (cfg.bypassWithCtrl ? 1 : 0) << "\n";
     out << "enableLearning=" << (cfg.enableLearning ? 1 : 0) << "\n";
     out << "targetFps=" << cfg.targetFps << "\n";
-    if (std::isinf(cfg.kneeSpeed)) {
-        out << "kneeSpeed=inf\n";
+    if (std::isinf(cfg.logRefSpeed)) {
+        out << "logRefSpeed=inf\n";
     } else {
-        out << "kneeSpeed=" << cfg.kneeSpeed << "\n";
+        out << "logRefSpeed=" << cfg.logRefSpeed << "\n";
     }
-    out << "kneeSteepness=" << cfg.kneeSteepness << "\n";
-    out << "crispTauMs=" << cfg.crispTauMs << "\n";
-    out << "silkyTauMs=" << cfg.silkyTauMs << "\n";
+    out << "curveExponent=" << cfg.curveExponent << "\n";
+    out << "minTauMs=" << cfg.minTauMs << "\n";
+    out << "maxTauMs=" << cfg.maxTauMs << "\n";
     out << "excludedProcesses=" << cfg.excludedProcesses << "\n";
     return out.good();
 }
@@ -94,16 +94,16 @@ bool loadConfig(ScrollConfig& cfg, const std::filesystem::path& filePath) {
             else if (key == "bypassWithCtrl") cfg.bypassWithCtrl = (std::stoi(val) != 0);
             else if (key == "enableLearning") cfg.enableLearning = (std::stoi(val) != 0);
             else if (key == "targetFps") cfg.targetFps = std::stoi(val);
-            else if (key == "kneeSpeed") {
+            else if (key == "logRefSpeed" || key == "kneeSpeed") {
                 if (val == "inf" || val == "INF" || val == "+inf") {
-                    cfg.kneeSpeed = std::numeric_limits<double>::infinity();
+                    cfg.logRefSpeed = std::numeric_limits<double>::infinity();
                 } else {
-                    cfg.kneeSpeed = std::stod(val);
+                    cfg.logRefSpeed = std::stod(val);
                 }
             }
-            else if (key == "kneeSteepness") cfg.kneeSteepness = std::stod(val);
-            else if (key == "crispTauMs") cfg.crispTauMs = std::stod(val);
-            else if (key == "silkyTauMs") cfg.silkyTauMs = std::stod(val);
+            else if (key == "curveExponent" || key == "kneeSteepness") cfg.curveExponent = std::stod(val);
+            else if (key == "minTauMs" || key == "crispTauMs") cfg.minTauMs = std::stod(val);
+            else if (key == "maxTauMs" || key == "silkyTauMs") cfg.maxTauMs = std::stod(val);
             else if (key == "excludedProcesses") cfg.excludedProcesses = val;
         } catch (...) {
             // Ignore malformed or legacy entries

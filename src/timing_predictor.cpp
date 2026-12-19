@@ -359,9 +359,10 @@ double TimingPredictor::observeAndPredict(double dtSec, int direction, int notch
     const double gruPredDt = fromLogDt(baseLogDt + gruResidual);
 
     const double wGru = enableLearning ? computeGruBlendWeight() : 0.0;
+    // When enableLearning is false (Pure EMA mode for A/B comparison), predict using asymmetric EMA of logDt
     const double blendedLog = enableLearning
         ? (baseLogDt + (1.0 - wGru) * linResidual + wGru * gruResidual)
-        : logDt; // When learning is explicitly disabled, predict dt_{k+1} = dt_k
+        : emaLogDt_;
     double blendedDt = fromLogDt(blendedLog);
 
     // Physical safety guardrail
@@ -383,7 +384,7 @@ double TimingPredictor::observeAndPredict(double dtSec, int direction, int notch
 PredictorMetrics TimingPredictor::getMetrics() const {
     PredictorMetrics m;
     m.predictedNextDtSec = lastBlendedPredDt_;
-    m.rlsMaeMs = linearMaeSec_ * 1000.0;
+    m.linearMaeMs = linearMaeSec_ * 1000.0;
     m.gruMaeMs = gruMaeSec_ * 1000.0;
     m.blendedMaeMs = blendedMaeSec_ * 1000.0;
     m.gruWeight = computeGruBlendWeight();

@@ -43,8 +43,8 @@ std::vector<std::pair<double, int>> drainQueue(ScrollEngine& engine, double star
 void testAlwaysInterpolatingAndIdleStop() {
     ScrollConfig cfg;
     cfg.targetFps = 120;
-    cfg.crispTauMs = 20.0;
-    cfg.silkyTauMs = 100.0;
+    cfg.minTauMs = 20.0;
+    cfg.maxTauMs = 100.0;
     ScrollEngine engine(cfg);
 
     // First tick ever -> intercepted, crisp short delivery (~20ms tau), exact -120
@@ -63,7 +63,7 @@ void testAlwaysInterpolatingAndIdleStop() {
 // 2. Pure Weber-Fechner logarithmic curve from 0 Hz up to ~36 Hz (no deadzone, no early 100%)
 void testSteepKneeSigmoidCurve() {
     ScrollConfig cfg;
-    cfg.kneeSpeed = 12.0;
+    cfg.logRefSpeed = 12.0;
 
     const double s1 = ScrollEngine::computeSilkiness(1.0, cfg);
     const double s3 = ScrollEngine::computeSilkiness(3.0, cfg);
@@ -80,12 +80,12 @@ void testSteepKneeSigmoidCurve() {
 
     // Verify 0 and +inf boundary modes
     ScrollConfig cfgZero = cfg;
-    cfgZero.kneeSpeed = 0.0;
+    cfgZero.logRefSpeed = 0.0;
     ScrollConfig cfgInf = cfg;
-    cfgInf.kneeSpeed = std::numeric_limits<double>::infinity();
+    cfgInf.logRefSpeed = std::numeric_limits<double>::infinity();
     check(ScrollEngine::computeSilkiness(1.0, cfgZero) == 1.0 &&
           ScrollEngine::computeSilkiness(50.0, cfgInf) == 0.0,
-          "2b. kneeSpeed=0 gives 100% silkiness and kneeSpeed=+inf gives 0% silkiness");
+          "2b. logRefSpeed=0 gives 100% silkiness and logRefSpeed=+inf gives 0% silkiness");
 }
 
 // 3. Exact total displacement conservation over 80-tick jittered free-spin sequence
@@ -132,9 +132,9 @@ void testTotalDeltaConservation() {
 void testVelocityAlignedHighSpeed() {
     ScrollConfig cfg;
     cfg.targetFps = 120;
-    cfg.kneeSpeed = 7.0;
-    cfg.crispTauMs = 20.0;
-    cfg.silkyTauMs = 100.0;
+    cfg.logRefSpeed = 7.0;
+    cfg.minTauMs = 20.0;
+    cfg.maxTauMs = 100.0;
     cfg.enableLearning = false;
     ScrollEngine engine(cfg);
 
@@ -207,7 +207,7 @@ void testPredictorLongCoastConvergence() {
     const auto m = predictor.getMetrics();
 
     std::cout << "   [INFO] 60-tick coast MAE: early=" << earlyMae << " ms -> late=" << lateMae
-              << " ms (NLMS=" << m.rlsMaeMs << " ms, GRU=" << m.gruMaeMs
+              << " ms (NLMS=" << m.linearMaeMs << " ms, GRU=" << m.gruMaeMs
               << " ms, gruWeight=" << (m.gruWeight * 100.0) << "%)\n";
 
     check(std::isfinite(lateMae) && lateMae < earlyMae && lateMae < 2.0,

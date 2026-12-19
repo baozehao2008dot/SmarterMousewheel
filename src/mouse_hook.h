@@ -32,13 +32,13 @@ public:
 
 private:
     static LRESULT CALLBACK lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam);
-    bool isForegroundExcluded();
+    bool isCursorWindowExcluded(POINT pt);
 
     ScrollEngine& engine_;
     WheelScheduler& scheduler_;
     HHOOK hook_ = nullptr;
 
-    HWND cachedHwnd_ = nullptr;
+    HWND cachedRootHwnd_ = nullptr;
     std::string cachedProcNameLower_;
 
     static MouseHook* s_instance_;

@@ -8,17 +8,19 @@ namespace smoothwheel {
 ScrollEngine::ScrollEngine(const ScrollConfig& cfg)
     : config_(cfg) {
     config_.clamp();
-    lastActiveTauMs_ = config_.crispTauMs;
+    excludedProcessSet_ = config_.buildExcludedProcessSet();
+    hasExcludedProcesses_.store(!excludedProcessSet_.empty(), std::memory_order_release);
 }
 
 void ScrollEngine::setConfig(const ScrollConfig& cfg) {
     std::lock_guard<std::mutex> lock(mutex_);
     config_ = cfg;
     config_.clamp();
+    excludedProcessSet_ = config_.buildExcludedProcessSet();
+    hasExcludedProcesses_.store(!excludedProcessSet_.empty(), std::memory_order_release);
+
     if (!config_.enabled) {
         pendingDelta_ = 0;
-        deferredDebt_ = 0;
-        targetPos_ = emittedPos_;
         catchupMode_ = false;
         fracAccum_ = 0.0;
         hasNextFire_ = false;
@@ -34,18 +36,26 @@ ScrollConfig ScrollEngine::getConfig() const {
     return config_;
 }
 
+bool ScrollEngine::isProcessExcluded(const std::string& lowerProcName) const {
+    if (!hasExcludedProcesses_.load(std::memory_order_acquire) || lowerProcName.empty()) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    return excludedProcessSet_.find(lowerProcName) != excludedProcessSet_.end();
+}
+
 double ScrollEngine::computeSilkiness(double speedNotchesPerSec, const ScrollConfig& cfg) {
     // Pure Weber-Fechner logarithmic curve with 0..+inf reference speed & tunable exponent:
-    // - kneeSpeed == 0   -> always 1.0 (full max damping) once moving
-    // - kneeSpeed == inf -> always 0.0 (full min damping)
+    // - logRefSpeed == 0   -> always 1.0 (full max damping) once moving
+    // - logRefSpeed == inf -> always 0.0 (full min damping)
     if (speedNotchesPerSec <= 0.0) return 0.0;
-    if (std::isinf(cfg.kneeSpeed)) return 0.0;
-    if (cfg.kneeSpeed <= 0.0) return 1.0;
+    if (std::isinf(cfg.logRefSpeed)) return 0.0;
+    if (cfg.logRefSpeed <= 0.0) return 1.0;
 
     const double v0 = 3.0;
-    const double vMax = std::max(0.1, cfg.kneeSpeed * 3.0);
+    const double vMax = std::max(0.1, cfg.logRefSpeed * 3.0);
     const double baseLog = std::clamp(std::log1p(speedNotchesPerSec / v0) / std::log1p(vMax / v0), 0.0, 1.0);
-    return std::pow(baseLog, cfg.kneeSteepness);
+    return std::pow(baseLog, cfg.curveExponent);
 }
 
 double ScrollEngine::computeEffectiveSpeedLocked(double nowSec) const {
@@ -56,7 +66,6 @@ double ScrollEngine::computeEffectiveSpeedLocked(double nowSec) const {
     if (elapsed >= kIdleStopSec) {
         return 0.0;
     }
-    // Natural 1/e decay if next physical tick has not arrived past predicted interval
     if (elapsed > 1e-4) {
         return std::min(predictedRateHz_, 1.0 / elapsed);
     }
@@ -81,24 +90,22 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
 
     const int dir = (delta > 0) ? 1 : -1;
     const int notches = std::max(1, std::abs(delta) / kWheelDelta);
-    targetPos_ += delta;
 
     const bool wasIdle = (pendingDelta_ == 0);
     const bool isReversal = hasLastTick_ && (dir != lastDirection_);
 
     if (isReversal) {
         // Zero-latency reversal:
-        // - If braking from heavy inertia (|pendingDelta_| > 1 notch), immediately drop stale coasting
-        //   backlog and emit the FULL new-direction tick (delta) at ultra-fast 8ms catch-up!
+        // - If braking from heavy inertia (|pendingDelta_| > 1 notch), drop excess stale coasting
+        //   inertia immediately and emit the full new-direction tick at ultra-fast 8ms catch-up.
         // - If rapidly toggling small steps (|pendingDelta_| <= 1 notch), keep exact algebraic sum
-        //   (pendingDelta_ += delta) so down+up cancels to exact 0 with zero dropped clicks and zero debt boomerang!
+        //   so down+up cancels to exact 0 with zero dropped clicks.
         generation_.fetch_add(1, std::memory_order_release);
         predictor_.resetSequence();
         fracAccum_ = 0.0;
         hasNextFire_ = false;
         predictedRateHz_ = 0.0;
         catchupMode_ = true;
-        deferredDebt_ = 0;
 
         hasLastTick_ = true;
         lastTickTimeSec_ = nowSec;
@@ -106,7 +113,6 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
 
         if (std::abs(pendingDelta_) > kWheelDelta) {
             pendingDelta_ = delta;
-            targetPos_ = emittedPos_ + delta;
         } else {
             pendingDelta_ += delta;
         }
@@ -118,10 +124,9 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         lastDirection_ = dir;
         predictedRateHz_ = 0.0;
         catchupMode_ = false;
-        deferredDebt_ = 0;
         pendingDelta_ += delta;
     } else {
-        // Same-direction continuation
+        // Same-direction continuation (displacement strictly conserved)
         const double dtSec = std::max(1e-4, nowSec - lastTickTimeSec_);
         lastTickTimeSec_ = nowSec;
         lastDirection_ = dir;
@@ -131,7 +136,6 @@ InputAction ScrollEngine::onWheelEvent(int delta, double nowSec, bool ctrlPresse
         pendingDelta_ += delta;
     }
 
-    // Wake immediately on the exact arrival millisecond if idle or reversing
     if (wasIdle || isReversal || !hasNextFire_) {
         lastPollTimeSec_ = nowSec;
         nextFireTimeSec_ = nowSec;
@@ -147,7 +151,6 @@ PollResult ScrollEngine::poll(double nowSec) {
     PollResult res;
     res.generation = generation_.load(std::memory_order_acquire);
 
-    // Idle >= 0.5s cleanup: stop prediction cleanly
     if (hasLastTick_ && (nowSec - lastTickTimeSec_) >= kIdleStopSec) {
         predictor_.resetSequence();
         predictedRateHz_ = 0.0;
@@ -170,31 +173,23 @@ PollResult ScrollEngine::poll(double nowSec) {
         return res;
     }
 
-    // Compute elapsed dt for exact frame-rate-independent exponential integration
     const double dtFrame = std::clamp(
         (nowSec > lastPollTimeSec_) ? (nowSec - lastPollTimeSec_) : framePeriodSec,
         0.5 * framePeriodSec,
         0.050);
     lastPollTimeSec_ = nowSec;
 
-    // Smooth logarithmic curve mapping effective speed -> smoothing time constant tau(v)
-    // In catchupMode_ (just reversed direction), use ultra-fast 8ms tau for instant tactile turnaround!
     const double vEff = computeEffectiveSpeedLocked(nowSec);
     const double s = catchupMode_ ? 0.0 : computeSilkiness(vEff, config_);
-    const double tauMs = catchupMode_ ? 8.0 : (config_.crispTauMs + s * (config_.silkyTauMs - config_.crispTauMs));
+    const double tauMs = catchupMode_ ? 8.0 : (config_.minTauMs + s * (config_.maxTauMs - config_.minTauMs));
     const double tauSec = std::max(0.001, tauMs * 0.001);
 
-    lastSilkiness_ = s;
-    lastActiveTauMs_ = tauMs;
-
-    // Continuous velocity-aligned release: dP/dt = -P / tau -> exact step = P * (1 - exp(-dt / tau))
     const double alpha = 1.0 - std::exp(-dtFrame / tauSec);
     const double idealStep = static_cast<double>(pendingDelta_) * alpha + fracAccum_;
 
     int emit = static_cast<int>(std::trunc(idealStep));
     fracAccum_ = idealStep - static_cast<double>(emit);
 
-    // Ensure progress and clean snap-to-zero on tiny residual tails (no endless 1-unit crawl)
     if (emit == 0 && std::abs(pendingDelta_) > 0) {
         if (std::abs(pendingDelta_) <= 4) {
             emit = pendingDelta_;
@@ -205,20 +200,26 @@ PollResult ScrollEngine::poll(double nowSec) {
         }
     }
 
-    // Never overshoot pendingDelta_
     if ((pendingDelta_ > 0 && emit > pendingDelta_) || (pendingDelta_ < 0 && emit < pendingDelta_)) {
         emit = pendingDelta_;
         fracAccum_ = 0.0;
     }
 
     // Snap tiny tail (< 3 units) cleanly to zero when speed has decayed
-    if (std::abs(pendingDelta_ - emit) <= 2 && vEff < config_.kneeSpeed * 0.5) {
+    if (std::abs(pendingDelta_ - emit) <= 2 && s < 0.2) {
         emit = pendingDelta_;
         fracAccum_ = 0.0;
     }
 
+    // Re-check generation inside lock before committing state change
+    if (res.generation != generation_.load(std::memory_order_acquire)) {
+        res.emitDelta = 0;
+        res.hasPending = (pendingDelta_ != 0);
+        res.nextFireTimeSec = nextFireTimeSec_;
+        return res;
+    }
+
     pendingDelta_ -= emit;
-    emittedPos_ += emit;
     res.emitDelta = emit;
     lastEmitStep_ = std::abs(emit);
     if (emit != 0) {
@@ -243,12 +244,19 @@ PollResult ScrollEngine::poll(double nowSec) {
     return res;
 }
 
+void ScrollEngine::refundEmitIfCurrent(int emitDelta, uint64_t expectedGen) {
+    if (emitDelta == 0) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (generation_.load(std::memory_order_acquire) == expectedGen && config_.enabled) {
+        pendingDelta_ += emitDelta;
+        hasNextFire_ = true;
+    }
+}
+
 void ScrollEngine::resetModel() {
     std::lock_guard<std::mutex> lock(mutex_);
     predictor_.resetModel();
     pendingDelta_ = 0;
-    deferredDebt_ = 0;
-    targetPos_ = emittedPos_;
     catchupMode_ = false;
     fracAccum_ = 0.0;
     hasNextFire_ = false;
@@ -276,7 +284,7 @@ EngineTelemetry ScrollEngine::getTelemetry(double nowSec) const {
     const double vEff = (nowSec >= 0.0) ? computeEffectiveSpeedLocked(nowSec) : (t.idleStopped ? 0.0 : predictedRateHz_);
     t.hardwareSpeedNotchesPerSec = vEff;
     t.silkiness = t.idleStopped ? 0.0 : computeSilkiness(vEff, config_);
-    t.activeTauMs = config_.crispTauMs + t.silkiness * (config_.silkyTauMs - config_.crispTauMs);
+    t.activeTauMs = config_.minTauMs + t.silkiness * (config_.maxTauMs - config_.minTauMs);
     if (nowSec >= 0.0) {
         size_t recentCount = 0;
         for (double ts : recentEmitTimes_) {
@@ -284,9 +292,9 @@ EngineTelemetry ScrollEngine::getTelemetry(double nowSec) const {
                 ++recentCount;
             }
         }
-        t.totalFps = static_cast<double>(recentCount) / 0.25;
+        t.measuredFps = static_cast<double>(recentCount) / 0.25;
     } else {
-        t.totalFps = t.idleStopped ? 0.0 : static_cast<double>(config_.targetFps);
+        t.measuredFps = t.idleStopped ? 0.0 : static_cast<double>(config_.targetFps);
     }
     t.lastEmitStep = t.idleStopped ? 0 : lastEmitStep_;
     t.pendingDelta = pendingDelta_;

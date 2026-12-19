@@ -9,7 +9,7 @@ namespace smoothwheel {
 
 struct PredictorMetrics {
     double predictedNextDtSec = 0.0;
-    double rlsMaeMs = 0.0;
+    double linearMaeMs = 0.0;
     double gruMaeMs = 0.0;
     double blendedMaeMs = 0.0;
     double gruWeight = 0.0;

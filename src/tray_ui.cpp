@@ -8,6 +8,7 @@
 #include <commdlg.h>
 #include <cstdio>
 #include <cwchar>
+#include <iterator>
 #include <limits>
 #include <string>
 
@@ -51,6 +52,9 @@ constexpr int ID_EDT_EXCLUDED = 236;
 
 constexpr int ID_BTN_EXPORT_CFG = 251;
 constexpr int ID_BTN_IMPORT_CFG = 252;
+constexpr int ID_BTN_BLIND_A = 253;
+constexpr int ID_BTN_BLIND_B = 254;
+constexpr int ID_BTN_BLIND_REVEAL = 255;
 
 constexpr int ID_BTN_RESET_MODEL = 301;
 constexpr int ID_BTN_RESET_CFG = 302;
@@ -66,16 +70,16 @@ constexpr wchar_t kWindowClassName[] = L"SmoothWheelSettingsWnd";
 constexpr wchar_t kRunRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunRegValue[] = L"SmoothWheel";
 
-// Non-linear 0..100 slider <-> 0..+inf kneeSpeed mapping
+// Non-linear 0..100 slider <-> 0..+inf logRefSpeed mapping
 // Wide sweet-spot around 4..28 notches/s in the middle (pos 30..65)
-double sliderPosToKneeSpeed(int pos) {
+double sliderPosToLogRefSpeed(int pos) {
     if (pos <= 0) return 0.0;
     if (pos >= 100) return std::numeric_limits<double>::infinity();
     const double t = static_cast<double>(pos) / 100.0;
     return 12.0 * std::pow(t / (1.0 - t), 1.35);
 }
 
-int kneeSpeedToSliderPos(double speed) {
+int logRefSpeedToSliderPos(double speed) {
     if (std::isnan(speed) || speed <= 0.0) return 0;
     if (std::isinf(speed)) return 100;
     const double ratio = std::pow(12.0 / speed, 1.0 / 1.35);
@@ -228,7 +232,7 @@ bool TrayUI::create(bool showInitially) {
 
     dpi_ = getWindowDpiSafe(hwnd_);
     const int winW = scaleDpi(545);
-    const int winH = scaleDpi(585);
+    const int winH = scaleDpi(615);
     RECT workArea{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const int posX = workArea.right - winW - scaleDpi(24);
@@ -323,6 +327,22 @@ void TrayUI::createControls() {
     HWND bExport = CreateWindowExW(0, L"BUTTON", L"导出配置...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_EXPORT_CFG), hInstance_, nullptr);
     setFont(bExport);
+    y += s(30);
+
+    // EMA vs GRU A/B blind test row
+    HWND lblBlind = CreateWindowExW(0, L"STATIC", L"EMA/GRU盲测:", WS_CHILD | WS_VISIBLE,
+        x, y + s(4), s(96), s(20), hwnd_, nullptr, hInstance_, nullptr);
+    setFont(lblBlind, true);
+
+    HWND bBlindA = CreateWindowExW(0, L"BUTTON", L"盲测方案 A", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_A), hInstance_, nullptr);
+    setFont(bBlindA);
+    HWND bBlindB = CreateWindowExW(0, L"BUTTON", L"盲测方案 B", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + pBtnW + s(8), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_B), hInstance_, nullptr);
+    setFont(bBlindB);
+    HWND bReveal = CreateWindowExW(0, L"BUTTON", L"揭晓 A/B 答案", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x + s(100) + 2 * (pBtnW + s(8)), y, pBtnW, pBtnH, hwnd_, reinterpret_cast<HMENU>(ID_BTN_BLIND_REVEAL), hInstance_, nullptr);
+    setFont(bReveal);
     y += s(32);
 
     // High-precision sliders with - / + fine-nudge buttons AND direct editable numeric boxes
@@ -367,10 +387,10 @@ void TrayUI::createControls() {
 
     // Wide-range, exact 1-unit resolution sliders + direct input boxes
     addSliderRow(L"目标插帧帧率:", L"Hz", ID_SLD_TARGETFPS, ID_DEC_TARGETFPS, ID_INC_TARGETFPS, ID_EDT_TARGETFPS, 30, 360, 10, sldTargetFps_, edtTargetFps_);
-    addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_KNEESPEED, ID_DEC_KNEESPEED, ID_INC_KNEESPEED, ID_EDT_KNEESPEED, 0, 100, 5, sldKneeSpeed_, edtKneeSpeed_);
-    addSliderRow(L"曲线斜率指数:", L"", ID_SLD_STEEPNESS, ID_DEC_STEEPNESS, ID_INC_STEEPNESS, ID_EDT_STEEPNESS, 2, 100, 5, sldSteepness_, edtSteepness_);
-    addSliderRow(L"最小阻尼 τ_min:", L"ms", ID_SLD_CRISPTAU, ID_DEC_CRISPTAU, ID_INC_CRISPTAU, ID_EDT_CRISPTAU, 1, 150, 5, sldCrispTau_, edtCrispTau_);
-    addSliderRow(L"最大阻尼 τ_max:", L"ms", ID_SLD_SILKYTAU, ID_DEC_SILKYTAU, ID_INC_SILKYTAU, ID_EDT_SILKYTAU, 10, 500, 10, sldSilkyTau_, edtSilkyTau_);
+    addSliderRow(L"对数参考速度:", L"格/s", ID_SLD_KNEESPEED, ID_DEC_KNEESPEED, ID_INC_KNEESPEED, ID_EDT_KNEESPEED, 0, 100, 5, sldLogRefSpeed_, edtLogRefSpeed_);
+    addSliderRow(L"曲线斜率指数:", L"", ID_SLD_STEEPNESS, ID_DEC_STEEPNESS, ID_INC_STEEPNESS, ID_EDT_STEEPNESS, 2, 100, 5, sldCurveExp_, edtCurveExp_);
+    addSliderRow(L"最小阻尼 τ_min:", L"ms", ID_SLD_CRISPTAU, ID_DEC_CRISPTAU, ID_INC_CRISPTAU, ID_EDT_CRISPTAU, 1, 150, 5, sldMinTau_, edtMinTau_);
+    addSliderRow(L"最大阻尼 τ_max:", L"ms", ID_SLD_SILKYTAU, ID_DEC_SILKYTAU, ID_INC_SILKYTAU, ID_EDT_SILKYTAU, 10, 500, 10, sldMaxTau_, edtMaxTau_);
 
     // Excluded processes row (for games / CAD / remote desktop)
     HWND lblExcl = CreateWindowExW(0, L"STATIC", L"排除进程 (逗号分隔):", WS_CHILD | WS_VISIBLE,
@@ -452,26 +472,26 @@ void TrayUI::updateValueLabels(const ScrollConfig& cfg) {
     std::swprintf(buf, 64, L"%d", cfg.targetFps);
     SetWindowTextW(edtTargetFps_, buf);
 
-    if (std::isinf(cfg.kneeSpeed)) {
-        SetWindowTextW(edtKneeSpeed_, L"∞");
-    } else if (cfg.kneeSpeed <= 0.0) {
-        SetWindowTextW(edtKneeSpeed_, L"0");
-    } else if (cfg.kneeSpeed >= 100.0) {
-        std::swprintf(buf, 64, L"%.0f", cfg.kneeSpeed);
-        SetWindowTextW(edtKneeSpeed_, buf);
+    if (std::isinf(cfg.logRefSpeed)) {
+        SetWindowTextW(edtLogRefSpeed_, L"∞");
+    } else if (cfg.logRefSpeed <= 0.0) {
+        SetWindowTextW(edtLogRefSpeed_, L"0");
+    } else if (cfg.logRefSpeed >= 100.0) {
+        std::swprintf(buf, 64, L"%.0f", cfg.logRefSpeed);
+        SetWindowTextW(edtLogRefSpeed_, buf);
     } else {
-        std::swprintf(buf, 64, L"%.1f", cfg.kneeSpeed);
-        SetWindowTextW(edtKneeSpeed_, buf);
+        std::swprintf(buf, 64, L"%.1f", cfg.logRefSpeed);
+        SetWindowTextW(edtLogRefSpeed_, buf);
     }
 
-    std::swprintf(buf, 64, L"%.2f", cfg.kneeSteepness);
-    SetWindowTextW(edtSteepness_, buf);
+    std::swprintf(buf, 64, L"%.2f", cfg.curveExponent);
+    SetWindowTextW(edtCurveExp_, buf);
 
-    std::swprintf(buf, 64, L"%.0f", cfg.crispTauMs);
-    SetWindowTextW(edtCrispTau_, buf);
+    std::swprintf(buf, 64, L"%.0f", cfg.minTauMs);
+    SetWindowTextW(edtMinTau_, buf);
 
-    std::swprintf(buf, 64, L"%.0f", cfg.silkyTauMs);
-    SetWindowTextW(edtSilkyTau_, buf);
+    std::swprintf(buf, 64, L"%.0f", cfg.maxTauMs);
+    SetWindowTextW(edtMaxTau_, buf);
     updatingControls_ = false;
 }
 
@@ -481,10 +501,10 @@ void TrayUI::applyEditBoxToEngine(int editId) {
     HWND edt = nullptr;
     switch (editId) {
     case ID_EDT_TARGETFPS: edt = edtTargetFps_; break;
-    case ID_EDT_KNEESPEED: edt = edtKneeSpeed_; break;
-    case ID_EDT_STEEPNESS: edt = edtSteepness_; break;
-    case ID_EDT_CRISPTAU:  edt = edtCrispTau_; break;
-    case ID_EDT_SILKYTAU:  edt = edtSilkyTau_; break;
+    case ID_EDT_KNEESPEED: edt = edtLogRefSpeed_; break;
+    case ID_EDT_STEEPNESS: edt = edtCurveExp_; break;
+    case ID_EDT_CRISPTAU:  edt = edtMinTau_; break;
+    case ID_EDT_SILKYTAU:  edt = edtMaxTau_; break;
     default: return;
     }
 
@@ -504,15 +524,15 @@ void TrayUI::applyEditBoxToEngine(int editId) {
     try {
         if (editId == ID_EDT_KNEESPEED &&
             (s == L"∞" || s == L"inf" || s == L"INF" || s == L"+inf" || s == L"Inf")) {
-            cfg.kneeSpeed = std::numeric_limits<double>::infinity();
+            cfg.logRefSpeed = std::numeric_limits<double>::infinity();
         } else {
             const double v = std::stod(s);
             switch (editId) {
             case ID_EDT_TARGETFPS: cfg.targetFps = static_cast<int>(std::llround(v)); break;
-            case ID_EDT_KNEESPEED: cfg.kneeSpeed = v; break;
-            case ID_EDT_STEEPNESS: cfg.kneeSteepness = v; break;
-            case ID_EDT_CRISPTAU:  cfg.crispTauMs = v; break;
-            case ID_EDT_SILKYTAU:  cfg.silkyTauMs = v; break;
+            case ID_EDT_KNEESPEED: cfg.logRefSpeed = v; break;
+            case ID_EDT_STEEPNESS: cfg.curveExponent = v; break;
+            case ID_EDT_CRISPTAU:  cfg.minTauMs = v; break;
+            case ID_EDT_SILKYTAU:  cfg.maxTauMs = v; break;
             default: break;
             }
         }
@@ -581,6 +601,38 @@ void TrayUI::importConfigDialog() {
     }
 }
 
+void TrayUI::selectBlindArm(bool armA) {
+    if (!blindTestActive_) {
+        blindTestActive_ = true;
+        // Randomize A/B assignment using high-res counter low bit
+        LARGE_INTEGER qpc{};
+        QueryPerformanceCounter(&qpc);
+        blindArmAIsGru_ = ((qpc.QuadPart & 1) != 0);
+    }
+    blindCurrentIsA_ = armA;
+    const bool useGru = armA ? blindArmAIsGru_ : !blindArmAIsGru_;
+    ScrollConfig cfg = engine_.getConfig();
+    cfg.enableLearning = useGru;
+    engine_.setConfig(cfg);
+    syncControlsFromConfig();
+    refreshTelemetry();
+}
+
+void TrayUI::revealBlindTest() {
+    if (!blindTestActive_) {
+        MessageBoxW(hwnd_, L"请先点击「盲测方案 A」和「盲测方案 B」分别滚动体验，再点揭晓答案。",
+                    L"EMA vs GRU 盲测", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    blindTestActive_ = false;
+    const wchar_t* msg = blindArmAIsGru_
+        ? L"盲测答案揭晓：\n\n• 方案 A = NLMS + GRU 在线学习模型\n• 方案 B = 纯 EMA 基线"
+        : L"盲测答案揭晓：\n\n• 方案 A = 纯 EMA 基线\n• 方案 B = NLMS + GRU 在线学习模型";
+    MessageBoxW(hwnd_, msg, L"EMA vs GRU 盲测结果", MB_OK | MB_ICONINFORMATION);
+    syncControlsFromConfig();
+    refreshTelemetry();
+}
+
 void TrayUI::syncControlsFromConfig() {
     updatingControls_ = true;
     const ScrollConfig cfg = engine_.getConfig();
@@ -588,14 +640,16 @@ void TrayUI::syncControlsFromConfig() {
     SendMessageW(chkEnabled_, BM_SETCHECK, cfg.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkAutoBypass_, BM_SETCHECK, cfg.autoBypassPrecision ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkBypassCtrl_, BM_SETCHECK, cfg.bypassWithCtrl ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(chkEnableLearning_, BM_SETCHECK, cfg.enableLearning ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkEnableLearning_, BM_SETCHECK,
+                 blindTestActive_ ? BST_INDETERMINATE : (cfg.enableLearning ? BST_CHECKED : BST_UNCHECKED), 0);
+    EnableWindow(chkEnableLearning_, !blindTestActive_);
     SendMessageW(chkAutoStart_, BM_SETCHECK, isAutoStartEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
 
     SendMessageW(sldTargetFps_, TBM_SETPOS, TRUE, static_cast<LPARAM>(cfg.targetFps));
-    SendMessageW(sldKneeSpeed_, TBM_SETPOS, TRUE, static_cast<LPARAM>(kneeSpeedToSliderPos(cfg.kneeSpeed)));
-    SendMessageW(sldSteepness_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.kneeSteepness * 20.0)));
-    SendMessageW(sldCrispTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.crispTauMs)));
-    SendMessageW(sldSilkyTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.silkyTauMs)));
+    SendMessageW(sldLogRefSpeed_, TBM_SETPOS, TRUE, static_cast<LPARAM>(logRefSpeedToSliderPos(cfg.logRefSpeed)));
+    SendMessageW(sldCurveExp_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.curveExponent * 20.0)));
+    SendMessageW(sldMinTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.minTauMs)));
+    SendMessageW(sldMaxTau_, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::llround(cfg.maxTauMs)));
 
     updateValueLabels(cfg);
 
@@ -622,13 +676,15 @@ void TrayUI::applyControlsToEngine(bool fromSliderDrag) {
     cfg.enabled = (SendMessageW(chkEnabled_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.autoBypassPrecision = (SendMessageW(chkAutoBypass_, BM_GETCHECK, 0, 0) == BST_CHECKED);
     cfg.bypassWithCtrl = (SendMessageW(chkBypassCtrl_, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    cfg.enableLearning = (SendMessageW(chkEnableLearning_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    if (!blindTestActive_) {
+        cfg.enableLearning = (SendMessageW(chkEnableLearning_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    }
 
     cfg.targetFps = static_cast<int>(SendMessageW(sldTargetFps_, TBM_GETPOS, 0, 0));
-    cfg.kneeSpeed = sliderPosToKneeSpeed(static_cast<int>(SendMessageW(sldKneeSpeed_, TBM_GETPOS, 0, 0)));
-    cfg.kneeSteepness = static_cast<double>(SendMessageW(sldSteepness_, TBM_GETPOS, 0, 0)) * 0.05;
-    cfg.crispTauMs = static_cast<double>(SendMessageW(sldCrispTau_, TBM_GETPOS, 0, 0));
-    cfg.silkyTauMs = static_cast<double>(SendMessageW(sldSilkyTau_, TBM_GETPOS, 0, 0));
+    cfg.logRefSpeed = sliderPosToLogRefSpeed(static_cast<int>(SendMessageW(sldLogRefSpeed_, TBM_GETPOS, 0, 0)));
+    cfg.curveExponent = static_cast<double>(SendMessageW(sldCurveExp_, TBM_GETPOS, 0, 0)) * 0.05;
+    cfg.minTauMs = static_cast<double>(SendMessageW(sldMinTau_, TBM_GETPOS, 0, 0));
+    cfg.maxTauMs = static_cast<double>(SendMessageW(sldMaxTau_, TBM_GETPOS, 0, 0));
     cfg.clamp();
 
     engine_.setConfig(cfg);
@@ -656,14 +712,19 @@ void TrayUI::refreshTelemetry() {
     SetWindowTextW(lblTelemetry1_, buf);
 
     std::swprintf(buf, 192, L"实测帧率: %.0f Hz | 丝滑度: %.0f%% | 阻尼 τ: %.0f ms | 单步: %d",
-                  t.totalFps, t.silkiness * 100.0, t.activeTauMs, t.lastEmitStep);
+                  t.measuredFps, t.silkiness * 100.0, t.activeTauMs, t.lastEmitStep);
     SetWindowTextW(lblTelemetry2_, buf);
 
-    std::swprintf(buf, 192, L"预测下步: %.1f ms | MAE: %.1f ms | GRU权重: %.0f%% | 样本: %llu",
-                  t.predictor.predictedNextDtSec * 1000.0,
-                  t.predictor.blendedMaeMs,
-                  t.predictor.gruWeight * 100.0,
-                  static_cast<unsigned long long>(t.predictor.sampleCount));
+    if (blindTestActive_) {
+        std::swprintf(buf, 192, L"[A/B 盲测进行中] 当前正在测试: 方案 %ls (已隐藏模型细节)",
+                      blindCurrentIsA_ ? L"A" : L"B");
+    } else {
+        std::swprintf(buf, 192, L"预测下步: %.1f ms | MAE: %.1f ms | GRU权重: %.0f%% | 样本: %llu",
+                      t.predictor.predictedNextDtSec * 1000.0,
+                      t.predictor.blendedMaeMs,
+                      t.predictor.gruWeight * 100.0,
+                      static_cast<unsigned long long>(t.predictor.sampleCount));
+    }
     SetWindowTextW(lblTelemetry3_, buf);
 }
 
@@ -795,16 +856,25 @@ LRESULT TrayUI::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_BTN_EXPORT_CFG:
             exportConfigDialog();
             break;
+        case ID_BTN_BLIND_A:
+            selectBlindArm(true);
+            break;
+        case ID_BTN_BLIND_B:
+            selectBlindArm(false);
+            break;
+        case ID_BTN_BLIND_REVEAL:
+            revealBlindTest();
+            break;
         case ID_DEC_TARGETFPS: nudgeSlider(sldTargetFps_, -1); break;
         case ID_INC_TARGETFPS: nudgeSlider(sldTargetFps_, +1); break;
-        case ID_DEC_KNEESPEED: nudgeSlider(sldKneeSpeed_, -1); break;
-        case ID_INC_KNEESPEED: nudgeSlider(sldKneeSpeed_, +1); break;
-        case ID_DEC_STEEPNESS: nudgeSlider(sldSteepness_, -1); break;
-        case ID_INC_STEEPNESS: nudgeSlider(sldSteepness_, +1); break;
-        case ID_DEC_CRISPTAU:  nudgeSlider(sldCrispTau_, -1); break;
-        case ID_INC_CRISPTAU:  nudgeSlider(sldCrispTau_, +1); break;
-        case ID_DEC_SILKYTAU:  nudgeSlider(sldSilkyTau_, -1); break;
-        case ID_INC_SILKYTAU:  nudgeSlider(sldSilkyTau_, +1); break;
+        case ID_DEC_KNEESPEED: nudgeSlider(sldLogRefSpeed_, -1); break;
+        case ID_INC_KNEESPEED: nudgeSlider(sldLogRefSpeed_, +1); break;
+        case ID_DEC_STEEPNESS: nudgeSlider(sldCurveExp_, -1); break;
+        case ID_INC_STEEPNESS: nudgeSlider(sldCurveExp_, +1); break;
+        case ID_DEC_CRISPTAU:  nudgeSlider(sldMinTau_, -1); break;
+        case ID_INC_CRISPTAU:  nudgeSlider(sldMinTau_, +1); break;
+        case ID_DEC_SILKYTAU:  nudgeSlider(sldMaxTau_, -1); break;
+        case ID_INC_SILKYTAU:  nudgeSlider(sldMaxTau_, +1); break;
         case ID_BTN_RESET_MODEL:
         case ID_MENU_RESET_MODEL:
             engine_.resetModel();

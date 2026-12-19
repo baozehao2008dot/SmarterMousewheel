@@ -6,6 +6,7 @@
 
 #include <cwchar>
 #include <filesystem>
+#include <iterator>
 #include <windows.h>
 
 namespace {

@@ -19,7 +19,7 @@ public:
 
 private:
     void threadMain();
-    static void injectWheel(int delta);
+    static bool injectWheel(int delta);
 
     ScrollEngine& engine_;
     std::atomic<bool> running_{false};

@@ -2,9 +2,9 @@
 #include "scroll_engine.h"
 #include "wheel_scheduler.h"
 
-#include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <iterator>
 
 namespace smoothwheel {
 
@@ -38,21 +38,23 @@ void MouseHook::uninstall() {
     }
 }
 
-bool MouseHook::isForegroundExcluded() {
-    const auto cfg = engine_.getConfig();
-    if (cfg.excludedProcesses.empty()) {
+bool MouseHook::isCursorWindowExcluded(POINT pt) {
+    // Lock-free fast path: zero Win32 calls when exclusion list is empty
+    if (!engine_.hasExcludedProcesses()) {
         return false;
     }
 
-    HWND fg = GetForegroundWindow();
-    if (!fg) return false;
+    HWND wnd = WindowFromPoint(pt);
+    if (!wnd) return false;
+    HWND root = GetAncestor(wnd, GA_ROOT);
+    if (!root) root = wnd;
 
-    if (fg != cachedHwnd_) {
-        cachedHwnd_ = fg;
+    if (root != cachedRootHwnd_) {
+        cachedRootHwnd_ = root;
         cachedProcNameLower_.clear();
 
         DWORD pid = 0;
-        GetWindowThreadProcessId(fg, &pid);
+        GetWindowThreadProcessId(root, &pid);
         if (pid != 0) {
             HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             if (proc) {
@@ -74,9 +76,7 @@ bool MouseHook::isForegroundExcluded() {
         }
     }
 
-    if (cachedProcNameLower_.empty()) return false;
-    const auto excluded = cfg.parsedExcludedProcesses();
-    return std::find(excluded.begin(), excluded.end(), cachedProcNameLower_) != excluded.end();
+    return engine_.isProcessExcluded(cachedProcNameLower_);
 }
 
 LRESULT CALLBACK MouseHook::lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
@@ -84,7 +84,7 @@ LRESULT CALLBACK MouseHook::lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM l
         const auto* ms = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
         // Never intercept our own injected events or other software-injected wheel events
         if ((ms->flags & LLMHF_INJECTED) == 0 && ms->dwExtraInfo != kInjectedMagic) {
-            if (!s_instance_->isForegroundExcluded()) {
+            if (!s_instance_->isCursorWindowExcluded(ms->pt)) {
                 const int delta = static_cast<short>(HIWORD(ms->mouseData));
                 const bool ctrlPressed = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
                 const double now = steadyNowSec();
